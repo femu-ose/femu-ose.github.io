@@ -3,12 +3,12 @@ title: "NVMe frontend"
 description: "The NVMe frontend is the part of -device femu that a guest driver talks to: the PCI function, the controller registers, the admin and I/O queues, the poller..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/nvme-frontend.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/nvme-frontend.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/nvme-frontend.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/nvme-frontend.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/nvme-frontend.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/nvme-frontend.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -98,6 +98,54 @@ the size `cmbsz` describes. PRP and SGL data pointers, and the entries of
 PRP-list queues, that fall inside it are served from that buffer
 (`nvme_addr_is_cmb()` in `hw/femu/dma.c`). A physically contiguous queue is
 mapped directly and has no CMB case.
+
+### Data pointer targets
+
+A data pointer can name memory that is not guest RAM. FEMU copies command
+data only to and from RAM that the host can reach directly, and the CMB of
+the same controller. The table below is for a Read, Write or Compare with
+no metadata and with `power_loss` off. `femu_dma_rw()` in `hw/femu/dma.c` makes this choice
+for each entry of the transfer.
+
+```text
+ entry of a PRP or SGL transfer
+   |
+   +-- inside the CMB of this controller --> copy with the CMB buffer
+   |
+   +-- else: translate each part of the entry
+         every part is RAM that takes this direction --> copy
+         a part is a register, a hole or a CMB of
+         another device, or a ROM as the destination --> refuse the entry
+```
+
+| Target | Read fills it | Write or Compare reads it |
+| --- | --- | --- |
+| guest RAM | yes | yes |
+| CMB of this controller, PRP1 | Invalid Field | Invalid Field |
+| CMB of this controller, PRP2, PRP list, SGL | yes | yes |
+| ROM | Data Transfer Error | yes |
+| CMB or registers of another device | Data Transfer Error | Data Transfer Error |
+| an address with no region | Data Transfer Error | Data Transfer Error |
+
+A pointer to the CMB in PRP1 takes a separate path, which the media commands
+do not accept. A PRP list or an SGL segment list that FEMU cannot read also
+gives Data Transfer Error, and no data moves.
+
+A refused entry moves no byte, also when only its end leaves RAM. FEMU
+copies the entries of a transfer in order. So a refusal of a later entry
+fails the command after the earlier entries moved. After a failed Read or
+Write, the content of the host buffer or of the logical blocks is not
+defined, as for a real drive. The qtests `dma-target-*` pin each case.
+
+Some paths copy the data through a buffer of their own:
+
+- extended LBAs and protection information;
+- a Write with separate metadata;
+- each command when `power_loss` is on.
+
+These paths take PRP1 in the CMB. On them, a failed Write with extended
+LBAs, separate metadata or `power_loss` on leaves the logical blocks as
+they were. With `power_loss` on, a ROM is refused also as a source.
 
 ## Controller states
 
@@ -304,8 +352,10 @@ controller. Their number depends on two properties:
                                        femu-poller 2: SQ2 SQ5 SQ8
                                        femu-poller 3: SQ3 SQ6
 
- per poller i:  to_ftl[i]    ring, poller i -> FTL thread, holds 65535
-                to_poller[i] ring, FTL thread -> poller i, holds 65535
+ per poller i:  to_ftl[i]    ring, poller i -> FTL thread
+                to_poller[i] ring, FTL thread -> poller i
+                  each ring holds 65535 requests, or more when
+                  ceil(queues / N) x (entries + 1) is larger
                 pq[i]        min-heap on expire_time, starts at 65536, grows
                 cpl_backlog[i]  completions waiting for CQ space
                 should_isr row  which CQs to interrupt after this sweep
@@ -386,6 +436,23 @@ therefore holds the locks of the 4 KiB granules it touches. The granules share
   block meanwhile. The write goes on once `x-range-waits` shows the read
   waiting for its lock. Without the locks the read returns half old, half
   new data.
+- Six paths change the block state in the same lock acquisition as the
+  bytes. The state is the allocated and uncorrectable bits. The paths are:
+  - the NoSSD inline Write;
+  - a Write through `backend_rw()` without metadata;
+  - the Copy destination;
+  - deallocate, Write Zeroes and Write Uncorrectable.
+
+  Another command on those blocks sees the old bytes and state or the new
+  ones.
+
+  ```text
+   lock(range) --> bytes --> allocated / uncorrectable bits --> unlock
+  ```
+
+- The test `rw-atomic-wu` holds a Write in its copy and sends Write
+  Uncorrectable for the same block. The mark waits for the Write, so the
+  block then reads as uncorrectable.
 - Locks are taken in index order, so two commands never wait in a cycle. A
   namespace with metadata takes its `mdata_lock` first.
 - Two commands on different blocks wait for each other only when their
@@ -471,6 +538,7 @@ Things to note:
 | FTL thread (BBSSD, ZNS, CSD NAND time) | before `to_poller[i]` | FTL and NAND properties |
 | host link | in `nvme_process_cq_cpl()`; a per-direction next-free time | `pcie_bandwidth_mbps`, `pcie_prop_delay_ns` |
 | firmware CPU | in `nvme_process_cq_cpl()`; one next-free time per firmware core (`nvme_fw_cost()` picks the time per opcode) | `fw_cpu_ns`, `fw_read_ns`, `fw_write_ns`, `fw_other_ns`, `fw_cores` |
+| GC firmware | on the FTL thread; one next-free time per FTL, one slot per GC page move, between its read and its program; not a host cost | `fw_gc_page_ns` |
 
 The heap `pq[i]` is a binary heap (`hw/femu/lib/pqueue.c`) keyed on
 `expire_time`. Each sweep pops every request that is due and stops at the
@@ -585,24 +653,26 @@ they read:
 
 ### Dispatch into modes
 
-A mode is a `FemuExtCtrlOps` table (`hw/femu/nvme.h`):
+A mode is a constant `FemuExtCtrlOps` table (`hw/femu/femu-ext-ops.h`):
 
 | Hook | Called from | For |
 | --- | --- | --- |
 | `init` | realize, once per namespace of that mode, and Namespace Management create | build the mode's state for the namespace |
 | `init_ctrl_name` | realize, only with `ns_mgmt` (otherwise each mode's `init` sets the name); only a namespace of the controller's `femu_mode` names it, and the controller's own table names it when no namespace does | Identify model number and serial |
 | `start_ctrl` | controller enable, once per distinct mode | refuse settings the mode cannot serve; derive values from CC |
-| `io_cmd` | poller, for opcodes the frontend does not handle | the mode's I/O commands |
+| `io_cmd` | poller, or the FTL thread with `power_loss`, for opcodes the frontend does not handle | the mode's I/O commands |
 | `admin_cmd`, `admin_cmd_cqe` | vCPU, for admin opcodes the frontend does not handle | mode admin commands, such as the Open-Channel commands, BBSSD 0xEF and the CSD commands |
 | `get_log` | vCPU, for log ids the frontend does not handle | OC 2.0 chunk information, the ZNS Changed Zone List |
-| `rw_check_req` | not called through the table | OC 2.0 sets it and calls its checker directly |
 | `exit`, `ns_exit` | teardown, namespace deletion | free the mode's state |
 
-`nvme_register_extensions()` installs the table for the controller's
-`femu_mode`, and `nvme_register_extensions_ns()` gives each namespace the table
-of its own mode, so I/O dispatches on the namespace, not the controller.
-Admin commands go to the controller's table; Get Log Page tries the named
-namespace's table first, then the controller's.
+`nvme_register_extensions()` copies the table of the controller's
+`femu_mode`, and `nvme_register_extensions_ns()` gives each namespace a copy of
+the table of its own mode, so I/O dispatches on the namespace, not the controller.
+Admin commands go to the controller's table. Get Log Page uses the named
+namespace's `get_log` when that table has one, and returns its status. Only
+when it has none does the controller's table answer. The
+[extension interface](../development/extension-interface.md) gives the rules
+of each hook.
 
 ### Capability registry
 
@@ -985,6 +1055,65 @@ Event Configuration, Host Behavior Support and each namespace's Error
 Recovery; the Software Progress Marker, LBA Range Type data, Key Value
 Configuration and FDP event filters keep their values.
 
+### Fused Compare and Write
+
+With `fused_cw=on`, a Compare with FUSE 01b and the Write after it with
+FUSE 10b run as one atomic unit (NVM 1.2, 2.1.3.1). FUSES bit 0 is set.
+The Write runs only when the Compare matches, and no other command on
+the blocks sees a state between the two.
+
+```text
+ fetch: both SQEs, checks, both payloads staged.
+ run:   lock range; DULBE, uncorrectable, memcmp.
+        match:    book the Write (bbssd); copy; mark; unlock.
+        no match: Compare 0285h; Write 09h; nothing booked.
+```
+
+- A NoSSD pair runs at fetch on the poller. A bbssd pair runs on the FTL
+  thread, and the Write starts where the Compare read ends.
+- The pair takes two SQEs, two requests and one unit of the Arbitration
+  Burst. At most 16 pairs are staged at a time.
+- ACWU is the blocks of the largest LBA format that fit in MDTS and in
+  1 MiB, minus one. With the defaults it is 127.
+
+| Case | Compare | Write |
+| --- | --- | --- |
+| FIRST with no SECOND after it, or SECOND alone | 0Ah | 0Ah |
+| opcode, NSID, SLBA or NLB differ | 02h | 02h |
+| NLB above ACWU | 14h | 09h |
+| Compare with FUA | 02h | 09h |
+| Compare fails a check or the compare | its status | 09h |
+| Write fails a check, Compare passes | Compare's result | its status |
+
+- A Write that fails its checks keeps its status only when its Compare
+  succeeds. A Compare that fails gives its Write 09h, also a Write that an
+  Abort marked.
+- Not with metadata, `x-opal`, `cancel`, `reservations`, `power_loss`,
+  `cxl_ssd`, `streams`, `namespace_modes`, a femu-subsys, the host link
+  model or `oncs` without Compare. Each of these keeps a second copy of
+  block data, ends commands by another path, or times the Write data
+  before the media.
+- A bbssd pair waits in `to_ftl` until the FTL thread runs it. A Format,
+  a Sanitize or a Sanitize Namespace first ends each waiting pair, so no
+  staged Write lands after the change. The Compare gets the status of
+  that operation and the Write gets 09h. A namespace retirement ends it
+  the same way with the retirement status. A deleted SQ drops it with no
+  completion. A pair that ran keeps its status.
+
+```text
+ to_ftl: [C+W] --FTL--> ran: C, W keep their status
+            \--Format-------------> C 84h, W 09h, staging freed
+            \--Sanitize (start)---> C 1Dh, W 09h
+            \--Sanitize Namespace-> C 2Ch, W 09h
+             \--Delete I/O SQ-----> dropped, staging and slot freed
+```
+
+- The tests `fused-cw-nossd`, `fused-cw-bbssd` and `fused-cw-refused`
+  cover the cases above. `fused-cw-lock` holds a pair in its range lock
+  (`x-copy-hold`) and checks that a Write on another poller waits.
+  `fused-cw-life` holds the FTL thread and checks Sanitize, Format and SQ
+  deletion.
+
 ### Asynchronous events
 
 The controller holds up to `aerl` + 1 Asynchronous Event Requests; one more
@@ -1050,7 +1179,7 @@ from the FTL, not the frontend; see
 ## Validation
 
 The frontend is covered by the qtest suite in
-`hw/femu/tests/qtest/femu-test.c`, which drives the controller through its
+`hw/femu/tests/qtest/`, which drives the controller through its
 registers with no guest. Cases that target this chapter include:
 
 | Case | Checks |
@@ -1112,8 +1241,11 @@ The documentation example above (`frontend-sharded-pollers`) is started by
   when the grant chose it. A queue that can take none is passed over
   without a charge. No I/O grant starts while admin commands run; a
   grant already under way finishes.
-- A queue can have at most `size` commands outstanding, and a poller's rings
-  hold 65535 requests each.
+- A queue can have at most `size` commands outstanding. Each ring of a
+  poller holds every request of its queues, and at least 65535.
+- The FTL thread takes a request only when the ring to the poller has
+  room. A full ring leaves the request on the ring to the FTL thread, so
+  the thread holds no request across a pause.
 - Abort only reaches commands not yet fetched.
 - Latency is a lower bound that depends on poller scheduling.
 - The controller is not migratable.
@@ -1156,7 +1288,8 @@ The documentation example above (`frontend-sharded-pollers`) is started by
 | `hw/femu/intr.c` | `nvme_isr_notify_io()`, `nvme_isr_notify_admin()`, `nvme_irq_update()`, `nvme_irq_mask_changed()`, `nvme_setup_virq()`, vector notifiers |
 | `hw/femu/dma.c` | PRP and SGL mapping, `femu_dma_rw` |
 | `hw/femu/lib/rte_ring.c`, `hw/femu/lib/pqueue.c` | the rings and the completion heap |
-| `hw/femu/nvme.h` | `NvmeSQueue`, `NvmeCQueue`, `NvmeRequest`, `FemuCtrl`, `FemuExtCtrlOps`, `FemuPollerCtr`, register layout |
+| `hw/femu/nvme.h` | `NvmeSQueue`, `NvmeCQueue`, `NvmeRequest`, `FemuCtrl`, `FemuPollerCtr`, register layout |
+| `hw/femu/femu-ext-ops.h` | `FemuExtCtrlOps`, the mode handler table, and its rules |
 
 ## Related pages
 

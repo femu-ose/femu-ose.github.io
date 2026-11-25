@@ -3,12 +3,12 @@ title: "FEMU architecture"
 description: "FEMU is QEMU with a set of emulated storage devices under hw/femu/. This page describes those devices as a stack of layers, from what the guest sees down to..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/concepts/architecture.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/concepts/architecture.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/concepts/architecture.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/concepts/architecture.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/concepts/architecture.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/concepts/architecture.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -191,7 +191,7 @@ accesses do not reach QEMU at all (see the
 
 ## 3. Mode backends
 
-A mode is a table of handlers (`FemuExtCtrlOps` in `hw/femu/nvme.h`).
+A mode is a table of handlers (`FemuExtCtrlOps` in `hw/femu/femu-ext-ops.h`).
 `nvme_register_extensions()` in `hw/femu/femu.c` installs the table for the
 controller's `femu_mode`, and `nvme_register_extensions_ns()` gives each
 namespace the table for its own mode, so one controller can mix modes with
@@ -327,8 +327,8 @@ and locked into RAM when `RLIMIT_MEMLOCK` allows (`init_dram_backend()` in
 `hw/femu/backend/dram.c`). Namespaces are slices of it, packed back to back.
 Controllers that share namespaces through a subsystem share one buffer. The
 block modes read and write it with `backend_rw()`; KV keeps its values in a
-separate buffer of its own. Nothing is written to a
-file, so the contents are lost when QEMU exits. `FEMU_MBE_INTERLEAVE` controls
+separate buffer of its own. QEMU exit loses the contents, unless
+`persist_file` or a `femu-save-data` checkpoint keeps them in a file. `FEMU_MBE_INTERLEAVE` controls
 its NUMA placement (see the [environment
 variables](../reference/properties.md#environment-variables)).
 

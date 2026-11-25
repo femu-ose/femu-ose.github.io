@@ -3,12 +3,12 @@ title: "Measuring"
 description: "How to read FEMU's counters, measure latency and throughput from the guest, and get numbers that repeat from run to run. Commands in sh blocks run inside..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/guides/measuring.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/guides/measuring.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/measuring.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/guides/measuring.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/measuring.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/guides/measuring.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -36,6 +36,7 @@ from a FEMU thread that did not get a core.
 | SMART log | `nvme smart-log` | every NVMe mode | data read and written, command counts, Percentage Used, Available Spare, media errors |
 | FDP statistics | `nvme fdp stats` | BlackBox with FDP | host and media bytes written |
 | `query-femu`, `query-femu-stages` | QMP on the host, or [`femu-stat.py`](#live-counters-on-the-host-femu-stat) | BlackBox (with or without FDP), ZNS; NAND timing for CSD, KV, OCSSD | host, NAND, GC and pad pages, WAF, line, reclaim unit and zone counts, I/O stage times |
+| `query-stats` (provider and target `femu`) | QMP on the host, [reference](../reference/query-stats.md) | BlackBox | the same page counters, WAF and line counts as `query-femu`, host commands and bytes, and I/O stage time histograms, for every device in one call |
 | QOM counters | QMP `qom-get` on the host | `femu-cxl-ssd` | cache hits and misses, media reads, programs and time, direct mapping |
 | fio | in the guest | every block mode | latency and throughput as the guest sees them |
 
@@ -232,7 +233,8 @@ t_submit_ns,t_cqe_ns,sqid,cid,nsid,opcode,slba,nlb,status
 1053200417,1053313090,1,7,1,0x01,0,8,0x0
  |          |          | |  | |    | |  status: SCT and SC, with DNR
  |          |          | |  | |    | +- blocks (Read, Write, Compare,
- |          |          | |  | |    +--- SLBA     Write Zeroes, Verify)
+ |          |          | |  | |    +--- SLBA     Write Zeroes, Verify,
+ |          |          | |  | |                  Zone Append)
  |          |          | |  | +-------- opcode
  |          |          | |  +---------- NSID of the command
  |          |          | +------------- command ID
@@ -245,8 +247,24 @@ t_submit_ns,t_cqe_ns,sqid,cid,nsid,opcode,slba,nlb,status
 write, every model stage included. Time in the SQ before the fetch and
 the interrupt after the CQE are not in it. The trace, `io_stages` and the
 OCP latency monitor (log C3h) take one time right after the CQE write, so
-a command has the same end in all three. Only NVM and zoned namespaces
-get a range. Admin commands are not in the trace.
+a command has the same end in all three.
+
+Only NVM and zoned namespaces get a range. A Zone Append on a zoned namespace gets the LBA where it
+landed (CQE Dword 0 and 1) and its submitted block count. A failed
+append gets its submitted SLBA, as sent. A failed append can fail after
+its data copy, so the SLBA tells only that no landed LBA came back. An
+append with no namespace, as one aborted before its fetch, has no range.
+Admin commands are not in the trace.
+
+```
+ Zone Append line   slba                 nlb
+ success            landed LBA (CQE)     submitted NLB + 1
+ failure            submitted SLBA       submitted NLB + 1
+ no namespace       empty                empty
+```
+
+A `femu-trace2fio.py` older than this change refuses an append line
+with a range.
 
 The file is written through a 1 MiB buffer. QEMU exit flushes it, and
 lines that come after are dropped and counted. Unplug closes it. A
@@ -254,6 +272,9 @@ device refuses a trace path that is any device's `persist_file`,
 `pel_file` or `io_trace`. `femu-trace2csv.py` in
 [scripts](../reference/scripts.md) gives another format from QEMU
 tracing: no NSID and no submit time.
+
+`femu-trace2fio.py` turns the trace into an fio I/O log and a shape
+report. See [trace replay and I/O shapes](trace-replay.md).
 
 ## Timed actions (events_file)
 
@@ -495,8 +516,10 @@ sudo fio --name=fdp --filename=/dev/ng0n1 --ioengine=io_uring_cmd --cmd_type=nvm
    `DRY_RUN=1 ../femu-scripts/run-cxlssd.sh` prints the CXL command), the guest kernel and the fio job file. A number without these
    cannot be compared.
 3. **Start from a known state.** Restart QEMU between configurations. The
-   device memory and every counter start from zero when QEMU starts; a
-   guest reboot or controller reset keeps both. A namespace created with
+   device memory and the counters start from zero when QEMU starts, unless
+   a `persist_file` loads saved data (and with `persist_ftl`, saved
+   counters). A guest reboot or controller reset keeps both. A checkpoint
+   with `persist_load_only=on` gives each run the same state. A namespace created with
    namespace management starts its counters at zero, and deleting one
    removes its counts from C0h. Then precondition: fill the range you will read,
    and for steady-state write numbers, overwrite at random until the WAF

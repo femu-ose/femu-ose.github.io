@@ -3,12 +3,12 @@ title: "Testing"
 description: "FEMU has five kinds of tests. The first four run without a guest and run in CI; the last runs inside a booted guest."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/guides/testing.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/guides/testing.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/testing.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/guides/testing.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/testing.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/guides/testing.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -19,7 +19,7 @@ CI; the last runs inside a booted guest.
 | Tests | Where | What they cover | Run with |
 | --- | --- | --- | --- |
 | Unit tests | `hw/femu/tests/unit/` | the NAND timing math, the completion priority queue, the hybrid mapping, the CXL cache, page table entries and caching API ring | `make -C hw/femu/tests check`, and `meson test --suite femu-unit` in a build; each runs a different subset |
-| Device tests (qtest) | `hw/femu/tests/qtest/femu-test.c` | about 400 cases that drive the controller through its registers with no guest: every mode, admin and I/O commands, error paths, fuzzers, the CXL SSD | `qos-test` |
+| Device tests (qtest) | `hw/femu/tests/qtest/femu-test*.c` | about 1,200 cases that drive the controller through its registers with no guest: every mode, admin and I/O commands, error paths, fuzzers, the CXL SSD | `qos-test` |
 | Documentation checks | `hw/femu/scripts/` | the property reference, mode tables, links and every example in the docs | `make -C hw/femu/tests check-docs` |
 | Host tool checks | `hw/femu/scripts/femu-stat.py`, `femu-config-check.py` | the host tools against QEMU under qtest, with planted faults | `make -C hw/femu/tests check-tools` |
 | Configuration files | `hw/femu/scripts/ssd-config-test.sh` | every file in `scripts/configs/` starts QEMU | `ssd-config-test.sh BINARY` |
@@ -136,6 +136,102 @@ QTEST_QEMU_BINARY=./qemu-system-x86_64 ./tests/qtest/qos-test -m quick \
     -p /x86_64/pc/i440FX-pcihost/pci-bus-pc/pci-bus/femu/femu-tests/io-fuzz
 ```
 
+### Generic fuzzer targets
+
+QEMU's generic fuzzer (`tests/qtest/fuzz/generic_fuzz.c`) drives a
+device with libFuzzer and follows code coverage. It reads each input as
+register writes, PCI config writes and DMA patterns. FEMU has five
+targets for it in `tests/qtest/fuzz/generic_fuzz_configs.h`:
+
+| Target | Device |
+| --- | --- |
+| `generic-fuzz-femu-nossd` | NoSSD, 16 MiB |
+| `generic-fuzz-femu-bbssd` | bbssd, 1 MiB, one channel and LUN |
+| `generic-fuzz-femu-zns` | ZNS, 32 MiB, one channel and LUN |
+| `generic-fuzz-femu-cmb` | NoSSD with a 4 MiB controller memory buffer |
+| `generic-fuzz-femu-control` | NoSSD with a planted bug, which a run must find |
+
+Each target sets the qtest-only property `x-fuzz`. FEMU completes I/O
+on poller threads, which libFuzzer cannot replay. So with `x-fuzz`, the
+controller starts no poller or FTL thread, and each input runs on the
+fuzzer's own thread. A system reset after each input is then a
+Controller Level Reset. It also zeroes the guest memory that the
+controller used, so the next input finds no queue entries of this one.
+
+```
+ input --> registers, CC.EN, admin queue --> admin command handlers
+       --> DMA patterns fill each SQE at its doorbell, and command data
+ reset --> CC.EN=0, queues freed, registers 0, used guest memory 0
+       --> next input
+ I/O queues: created, but no thread serves them (the io-fuzz qtests cover I/O)
+```
+
+Build with clang, in its own build directory:
+
+```sh
+mkdir build-fuzz && cd build-fuzz
+CC=clang CXX=clang++ ../configure --target-list=x86_64-softmmu \
+    --enable-fuzzing --enable-asan --enable-ubsan --disable-werror
+make -j"$(nproc)" qemu-fuzz-x86_64
+```
+
+Write the seeds, then run one target. The seeds program the admin
+queue and send the commands of the admin-fuzz qtest. The fuzzer drops
+its DMA patterns after each operation. So each seed adds the SQE of a
+command as a pattern just before that command's doorbell write:
+
+```sh
+python3 ../hw/femu/tests/fuzz/gen-generic-seeds.py --target nossd --out corpus
+export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1
+export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+./qemu-fuzz-x86_64 --fuzz-target=generic-fuzz-femu-nossd \
+    -max_total_time=1800 -timeout=25 -rss_limit_mb=4096 corpus
+```
+
+A crash writes a `crash-<sha1>` file. To check it and make a qtest
+reproducer:
+
+1. Run `./qemu-fuzz-x86_64 --fuzz-target=TARGET crash-<sha1>` alone.
+2. Set `QTEST_LOG=1 FUZZ_SERIALIZE_QTEST=1` and run it again into a file.
+3. Repair the file with `hw/femu/tests/fuzz/fix-qtest-trace.py IN OUT`.
+4. Reorder the output with `scripts/oss-fuzz/reorder_fuzzer_qtest_trace.py`.
+5. Feed the result to `qemu-system-x86_64` with the logged arguments and
+   `-qtest stdio`.
+
+Step 3 is necessary. In the fuzzer, a GLib warning splits each `[DMA]`
+tag from its request line. The reorder script then drops the tag, and
+each DMA fill comes after the doorbell that reads it.
+
+Some state stays across inputs, as on a real drive: the namespace
+format, firmware slots and logs. A crash that does not come back in
+step 1 needs an earlier input.
+
+The control target has `x-fuzz-control=on`. Each reset then enables the
+controller with an 8-entry admin queue pair. An admin command with CDW15
+set to 0x3cc3a55a then writes one byte past a 16-byte buffer. The write
+is in `nvme_fuzz_control`. `gen-generic-seeds.py --control DIR` writes two
+seeds of 88 bytes: one Identify command and its doorbell write. The
+trigger seed holds the key, and the near seed holds another CDW15.
+
+The trigger seed alone checks reach and the sanitizer report. A run
+from the near seed must find the crash. libFuzzer sees both `memcmp()`
+operands and can copy the key over the compared bytes. The run also
+gets the key from `control.dict` as a dictionary word. The file
+`enable.prefix` holds the enable writes. Put before the found input, it
+must not crash femu-nossd, which has the same device without the plant.
+
+The setup keeps short the path from an input to the plant. An older
+control used a 360-byte seed. A static count of its corpus found that
+most kept inputs had lost the enable writes or the CDW15 place. The control checks that the fuzzer places a
+4-byte key with its compare feedback or its dictionary. It does not
+check that the fuzzer finds the enable sequence.
+
+```sh
+./qemu-fuzz-x86_64 --fuzz-target=generic-fuzz-femu-control \
+    -use_value_profile=1 -dict=DIR/control.dict -max_total_time=1200 \
+    -timeout=25 corpus
+```
+
 ## Documentation checks
 
 From the source tree, with the build above in `build/`:
@@ -168,6 +264,64 @@ make -C hw/femu/tests check-tools
 ```
 
 Set `QEMU=` for a build elsewhere. CI runs the same self-tests.
+
+## Guest boot test
+
+CI boots a small Linux guest on NoSSD, bbssd, FDP, ZNS and KV under TCG. The
+guest uses the real NVMe driver, so it covers what qtests skip: probe,
+MSI-X queues, and block-layer I/O.
+
+```
+ build-guest-kernel.sh     pinned 6.12 tinyconfig + tests/functional/guest.config
+ build-guest-initramfs.sh  busybox, femu-guest-check (static), /init
+        |
+ test_x86_64_femu_guest.py  one VM per mode, -smp 2, 512 MiB
+        |
+ guest: FEMU-READY, FEMU-CHECK <name> ok|fail, FEMU-DMESG <NVMe error>,
+        FEMU-DONE rc=N
+ host:  exact check set, size, no panic, no FEMU-DMESG line,
+        QEMU exit code 0, no sanitizer report;
+        bbssd: GC count > 0 and
+        valid pages equal the namespace pages;
+        FDP: GC count > 0, 4 handles, handle 1 has 4096 host bytes;
+        ZNS: one Full zone; then QMP quit
+```
+
+The checks of each mode:
+
+| Mode | Checks |
+| --- | --- |
+| NoSSD, bbssd | namespace size, serial, one I/O queue per CPU, three passes of patterned `O_DIRECT` writes read back, interrupts on both queues |
+| FDP | as NoSSD, after the FDP check: Identify FDP support, the FDP feature on, RUH Status with 4 handles, and one write placed on handle 1 that lowers only that handle's RUAMW |
+| ZNS | as above, then zone 0: reset, write, write pointer, read back, reset, rewrite; then zone 1 written to its capacity: Full, read back, a write into it fails |
+| KV | generic node `/dev/ng0n1`, serial, MSI-X, Store, Retrieve, Delete, then Retrieve gives 87h |
+
+The interrupt checks read the vector mode from
+`/sys/class/nvme/nvme0/device/msi_irqs/`. Linux 6.1 names MSI-X vectors
+`PCI-MSI` in `/proc/interrupts`, and later kernels name them `PCI-MSIX`.
+The queue check accepts hctx 0 on CPU 0 or on CPU 1. Linux 7.x gives
+hctx 0 to CPU 1 when the guest has two CPUs.
+
+Run it by hand after a build:
+
+```sh
+bash hw/femu/scripts/build-guest-kernel.sh ~/femu-guest
+bash hw/femu/scripts/build-guest-initramfs.sh ~/femu-guest
+FEMU_GUEST_KERNEL=~/femu-guest/bzImage \
+FEMU_GUEST_INITRD=~/femu-guest/initramfs.cpio.gz \
+QEMU_TEST_QEMU_BINARY=$PWD/build-femu/qemu-system-x86_64 \
+QEMU_BUILD_ROOT=$PWD/build-femu \
+MESON_BUILD_ROOT=$PWD/build-femu \
+PYTHONPATH=$PWD/python:$PWD/tests/functional \
+  build-femu/pyvenv/bin/python3 hw/femu/tests/functional/test_x86_64_femu_guest.py
+```
+
+The kernel build needs `libelf-dev`, `flex`, `bison` and `bc`. The
+initramfs needs `busybox-static` and `cpio`. Without the two images the
+test skips; `FEMU_GUEST_REQUIRED=1` makes it fail instead. KVM is used
+when `/dev/kvm` opens; `FEMU_GUEST_ACCEL=tcg` or `kvm` forces one. The
+machine is `pc-q35-10.1`; `FEMU_MACHINE` sets another, with options after
+a comma (for example `pc-q35-10.1,smm=off`).
 
 ## Guest-side tests
 
@@ -412,11 +566,30 @@ All of them write to the namespace. The nvme-cli suite can format it, and
 
 ### A qtest
 
-1. Write a function in `hw/femu/tests/qtest/femu-test.c` with the signature
-   `static void femu_test_NAME(void *obj, void *data, QGuestAllocator *alloc)`.
-   `obj` is the `QFemu` device; the existing helpers enable the controller,
-   create queues and submit commands. Read a similar case first.
-2. Register it in `femu_register_nodes()`. For the default device:
+The qtests are split by mode. `femu-test.c` holds the qos driver and
+registers every test, in one function, so the test order stays fixed.
+
+| File | Tests |
+| --- | --- |
+| `femu-test-nossd.c` | the default NoSSD device: the controller, admin and I/O commands |
+| `femu-test-bbssd.c` | `femu_mode=1`: the FTL, GC, the NAND model |
+| `femu-test-fdp.c` | `fdp-*` |
+| `femu-test-zns.c`, `femu-test-ocssd.c`, `femu-test-kv.c`, `femu-test-csd.c` | one mode each |
+| `femu-test-cxl.c` | `cxl-*` |
+| `femu-test-modes.c` | one function registered on more than one mode |
+| `femu-test-common.c`, `femu-test.h` | helpers, macros and types that more than one file uses |
+
+A helper that only one file uses stays `static` in that file.
+
+1. Write a function in the file of the mode that the test uses, for
+   example `hw/femu/tests/qtest/femu-test-zns.c`, with the signature
+   `void femu_test_NAME(void *obj, void *data, QGuestAllocator *alloc)`.
+   Put its prototype in `femu-test.h`, in the list for that file.
+   `obj` is the `QFemu` device. The helpers in `femu-test-common.c` enable
+   the controller, create queues and submit commands. Read a similar case
+   first.
+2. Register it in `femu_register_nodes()` in `femu-test.c`. For the
+   default device:
 
    ```c
    qos_add_test("my-case", "femu", femu_test_my_case, NULL);
@@ -453,4 +626,4 @@ starts it, enables each controller, and writes and reads one block. See
 
 - [Debugging](debugging.md)
 - [Scripts reference](../reference/scripts.md)
-- [CONTRIBUTING.md](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/CONTRIBUTING.md)
+- [CONTRIBUTING.md](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/CONTRIBUTING.md)

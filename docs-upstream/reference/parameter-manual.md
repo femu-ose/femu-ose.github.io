@@ -3,12 +3,12 @@ title: "Parameter manual"
 description: "This manual explains how to configure an emulated device: the ways a parameter reaches FEMU, then every group of parameters by component, with what each one..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/reference/parameter-manual.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/parameter-manual.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/parameter-manual.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/reference/parameter-manual.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/parameter-manual.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/parameter-manual.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -210,6 +210,11 @@ Interactions:
   with `vwc=0`, though Linux sends no Flush to a controller that advertises
   no cache.
 - With ZNS, `mdts` also caps Zone Append when `zns_zasl_bs=0`.
+- With `nlbaf` 8 or more, one Read or Write of 65536 blocks of 64 KiB
+  moves 4 GiB. The data path refuses a transfer of 4 GiB or more. So at
+  realize, `mdts=0` or an `mdts` with a limit of 4 GiB or more becomes
+  `19 - mpsmin`, a limit of 2 GiB. QEMU prints one warning, and Identify
+  byte 77 reports the new value. A limit of 2 GiB or less stays.
 
 ### 3.3 LBA formats, metadata and protection
 
@@ -338,7 +343,7 @@ Reference: [NAND timing](properties.md#nand-timing-bbssd-csd-kv). Design:
 | `trcbsy` | ns | >= 0 | with `onfi_cache_read`, tRCBSY of each copy; 0 takes 3000 (Table 4-30 typical); without it, a value warns |
 | `onfi_param_page` | path | an ONFI 6.0 parameter page image | turns the profile on; gives the mode when `onfi_mode` is -1, and the spare bytes and address cycles; refused when the page does not match the device |
 | `tplebsy` | ns | >= 0 | busy time between the planes of a multi-plane erase (GC with `pls_per_lun` > 1) |
-| `pe_suspend`, `tsusp_ns` | flag, ns | `tsusp_ns` >= 0 | let a read suspend a program or erase on its LUN, at a cost of `tsusp_ns` |
+| `pe_suspend`, `tsusp_ns` | flag, ns | `tsusp_ns` >= 0; with a `tier_mode`, refused under FDP and with `buffer_size`, `mapping=dftl` or `die_parity` | let a read suspend a program or erase on its LUN, at a cost of `tsusp_ns`; a read does not suspend the fold work of the pSLC tier, or the work booked before a Flush on a device with `buffer_size` |
 | `trim_lat_ns` | ns per range | >= 0; bbssd and CSD, also under FDP | time charged per Dataset Management deallocate range |
 
 Interactions:
@@ -393,6 +398,7 @@ Design: [garbage collection](../design/ftl.md#garbage-collection).
 | --- | --- | --- | --- |
 | `gc_thres_pcent` | percent of lines in use | 1 to 100 | background GC starts; KV: share of the NAND usable for values |
 | `gc_thres_pcent_high` | percent of lines in use | `gc_thres_pcent` to 100 | forced GC inside writes; also sizes the reserve |
+| `gc_bg_invalid_pcent` | percent of the pages of a victim | 0 to 100; 0 keeps the 1/8 rule | least invalid share of a background victim; for FDP reclaim units, unwritten pages count as invalid |
 | `gc_policy` | name | `greedy`, `random`, `cost-benefit`, `fifo`, `d-choice`; under FDP a name other than `greedy` needs `gc_strategy=0` | victim line policy; under FDP the reclaim unit policy |
 | `gc_strategy` | number | 0 greedy, 1 cost-benefit, 2 random, 4 per-handle; FDP only | victim reclaim unit policy |
 | `fdp_trim_erase_all` | flag | FDP only | a deallocate resets every reclaim unit instead of the given ranges |
@@ -401,6 +407,8 @@ Interactions:
 
 - Background GC takes only a line with at least 1/8 of its pages invalid;
   forced GC takes the best line whatever it holds.
+- `gc_bg_invalid_pcent` sets another share than 1/8. A value of 50 holds
+  background reclaim at 2 or fewer pages programmed for each page freed.
 - Set `gc_thres_pcent` above the share of the NAND the namespace fills.
   Below it, background GC never stops and the WAF settles near 8
   ([tutorial 02](../tutorials/02-gc-and-waf.md#3-the-gc-threshold)).
@@ -443,6 +451,8 @@ Applies to bbssd, CSD and KV unless noted. Reference:
 | `wl_spread` | erases | 0 disables; the settings `blk_pe_limit` refuses are refused too | static wear levelling: when the erases of lines in service differ by more than this, the least worn full line moves into the most worn free line, at most a quarter of the host pages; it stops at half the gap |
 | `gc_pace` | on/off | off (default); the settings `blk_pe_limit` refuses are refused too | paced collection: the victim is copied in step with host writes, V0 / (pages per line - V0) copies per host page, instead of in one pass; log page C0h offsets 224, 232 and 240 count it |
 | `gc_copyback` | on/off | off (default); bbssd, CSD and FDP, not KV; refused with `gc_pace`, `pe_suspend`, `cxl_ssd`, `namespace_modes`, `ns_mgmt`, shared namespaces and the hybrid and fast mappings | collection moves a page on its die when the destination shares its channel, LUN and plane; the walk takes victim pages in the order of the destination dies; saves the channel data phases. A copyback skips ECC: on a real SSD its bit errors are not corrected and can add up. FEMU models no bit errors, so only timing changes; pages with extra ECC time and refresh moves stay off-chip for that reason. Log page C0h offset 248 counts it |
+| `gc_erase_order` | on/off | on (default); bbssd, CSD and FDP, and hybrid or fast merges; KV always books the order | a collection copy programs when its read ends, and a victim line erases after its latest copy program ends; with `pe_suspend` or `read_prio` a read waits for the source program and for the copy program instead of moving them. off restores the old timing of each path (a DFTL translation page copy still programs after its read); page accounting is the same, but a time-based victim choice (cost-benefit, retention, idle maintenance) can pick other victims |
+| `fw_gc_page_ns` | ns | 0 (default, none); bbssd, CSD and FDP, not KV; refused with `gc_erase_order=off`, `pe_suspend`, `cxl_ssd`, `namespace_modes`, `ns_mgmt`, shared namespaces, the hybrid and fast mappings and the pSLC tier | controller firmware time of each page move of GC, read reclaim, refresh, wear levelling and translation page moves. One GC firmware line per FTL, apart from `fw_cores`: a move takes one slot after its read, and its program starts when the slot ends. A copyback takes its slot first. The host sees the time only through the LUNs that the programs occupy. Log page C0h offsets 336 and 344 count the slots and their time |
 | `age_scale` | factor | 1 (default) or more | data ages this many times faster than wall time for `retention_limit_sec` and `ecc_retention_sec`; I/O timing and collection order do not change |
 
 Interactions: faults come at a fixed period, so a run repeats exactly.
@@ -491,6 +501,7 @@ Reference: [ZNS](properties.md#zns). Design: [ZNS](../design/zns.md).
 | `zns_zasl_bs` | bytes | power-of-two multiple of 4 KiB; 0 follows `mdts` | Zone Append size limit |
 | `zns_zd_ext_size` | bytes | multiple of 64, up to 16320 | zone descriptor extension size |
 | `zns_num_conv_zones` | zones | capped at the zone count | leading conventional zones; Linux rejects them |
+| `zns_slc_zones` | zones | at most the sequential zones; needs a zoned namespace; not with `zns_flash_type=1` | leading sequential zones in SLC mode, with a smaller capacity |
 | `zns_zrwa_size`, `zns_zrwafg_size`, `zns_zrwa_num` | blocks, blocks, zones | all three set or all 0 | Zone Random Write Area window, flush granularity and resources |
 | `zns_cross_zone_read` | bool | | allow reads across zone boundaries |
 

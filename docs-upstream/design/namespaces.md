@@ -3,12 +3,12 @@ title: "Subsystems, controllers and namespaces"
 description: "This chapter describes how FEMU arranges NVMe subsystems, controllers and namespaces: how a controller's memory backend is split between namespaces, how..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/namespaces.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/namespaces.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/namespaces.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/namespaces.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/namespaces.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/namespaces.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -379,7 +379,7 @@ A NoSSD namespace and a ZNS namespace of different sizes on one controller:
 
 ## Validation
 
-qtest cases in `hw/femu/tests/qtest/femu-test.c`:
+qtest cases in `hw/femu/tests/qtest/` (several files):
 
 - layout and modes: `namespace-capacity`, `namespace-identity`,
   `namespace-mixed-identity` and its `-bbssd` and `-kv` variants,
@@ -405,13 +405,14 @@ is also started under qtest and moves one block on namespace 1.
 - Allocated Namespace Attribute notices are not advertised.
 - Shared namespaces need homogeneous NoSSD or bbssd controllers without
   Streams, `dps` or `namespace_modes`.
-- All namespaces and metadata live in host memory and are lost when QEMU
-  exits.
+- All namespaces and metadata live in host memory. `persist_file` keeps
+  fixed namespaces across QEMU runs, but not metadata, shared namespaces
+  or namespace management. QEMU exit loses the rest.
 
 ## How to extend it
 
-- A new mode token: add it to `nvme_mode_from_token()`, register its table in
-  `nvme_register_extensions()`, add any per-namespace restriction to
+- A new mode token: add it to `nvme_mode_from_token()`, return its table from
+  `femu_ext_ops_lookup()`, add any per-namespace restriction to
   `nvme_init_namespaces()`, and keep `hw/femu/docs/modes.py` in step.
 - A mode that keeps controller-wide state must refuse a second namespace of
   that mode, as CSD does, or move the state into the namespace.

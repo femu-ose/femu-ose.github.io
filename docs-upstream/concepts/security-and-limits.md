@@ -3,12 +3,12 @@ title: "Security and limits"
 description: "What a guest can do to the host through FEMU, what QEMU features FEMU does not support, how device properties change between versions, and how much host..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/concepts/security-and-limits.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/concepts/security-and-limits.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/concepts/security-and-limits.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/concepts/security-and-limits.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/concepts/security-and-limits.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/concepts/security-and-limits.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -16,7 +16,7 @@ This page is [`hw/femu/docs/concepts/security-and-limits.md`](https://github.com
 What a guest can do to the host through FEMU, what QEMU features FEMU does
 not support, how device properties change between versions, and how much
 host memory a device takes. To report a vulnerability, follow
-[SECURITY.md](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/SECURITY.md).
+[SECURITY.md](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/SECURITY.md).
 
 ## Security model
 
@@ -103,7 +103,10 @@ These are chosen on the host, not by the guest:
 - `persist_file` keeps every byte the guest wrote to a bbssd or NoSSD
   device in a host file, readable by anyone who can read that file.
   Unplug or the end of QEMU writes it; a QEMU that is killed writes
-  nothing, and the file keeps the data of the last clean end. With
+  nothing. The file then keeps the data of the last clean end or the last
+  `femu-save-data`. With `persist_load_only=on` nothing writes it,
+  and FILE.lock is held shared (the file itself where a read-only
+  directory has no FILE.lock). With
   `persist_ftl`, a load checks every FTL record (mapping owners, page,
   block and line counts, list membership, the write pointer, the aging
   records, a CRC) before it changes the FTL, so a damaged file fails
@@ -141,8 +144,10 @@ Device data lives only in host memory:
 - A snapshot of the guest's boot disk (for example with `qemu-img`) does not
   include the FEMU device.
 
-To start every run from the same state, write the data again after boot, or
-run a fixed preconditioning workload. Related issue: #52.
+To start every run from the same state, write the data again after boot,
+run a fixed preconditioning workload, or set `precon_fill_pct` on a bbssd
+device (see [preconditioning at realize](../design/ftl.md#preconditioning-at-realize-precon_fill_pct)).
+Related issue: #52.
 
 ## Property compatibility
 
@@ -221,8 +226,14 @@ the totals for each launcher. If the allocation is more than the kernel
 will commit, QEMU aborts at start with `failed to allocate N bytes`.
 
 In BlackBox, CSD and KV mode the NAND geometry as a whole (every namespace
-plus spare space) may hold at most 2^31 - 1 sectors of `secsz` bytes, just
-under 1 TiB with the default 512-byte sectors.
+plus spare space) may hold at most 64 PiB. One line (one block of every
+plane) may hold at most 2^31 - 1 sectors, the geometry at most 2^31 - 1
+blocks, and a page at most 16 MiB. Host memory is the real bound: the
+FTL tables cost about 20 bytes per NAND page.
+The large FTL tables become resident only where the guest writes. QEMU
+with `-overcommit mem-lock=on` makes them resident in full at start, and
+`mem-lock=on-fault` keeps them lazy. See
+[lazy tables and locked memory](../reference/query-femu.md#lazy-tables-and-locked-memory).
 
 ### Hugepages
 

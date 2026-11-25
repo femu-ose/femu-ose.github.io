@@ -3,12 +3,12 @@ title: "FEMU design"
 description: "This is the design document for FEMU's emulated storage devices. It explains how FEMU is built, one component per chapter, so you can predict what a..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/README.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/README.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/README.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/README.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/README.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/README.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -61,8 +61,9 @@ models. FEMU models:
   clock. Each operation has a cost in nanoseconds, and FEMU holds the
   completion until that much host time has passed (see
   [Design choices](#design-choices)).
-- **Persistent data.** Device data lives in host memory. A guest reboot or a
-  controller reset keeps it; QEMU exiting loses it. Migration and snapshots
+- **Persistent data in all modes.** Device data lives in host memory. A guest
+  reboot or a controller reset keeps it. QEMU exiting loses it, except on a
+  bbssd or NoSSD device with `persist_file`. Migration and snapshots
   are refused ([Security and limits](../concepts/security-and-limits.md#migration-and-snapshots)).
 - **Data errors from the medium.** The media model never changes a byte.
   ECC shows up as extra read time (`ecc_step_ns`). The medium never fails a
@@ -314,7 +315,8 @@ metadata only: mappings, valid bits, busy-until times. The bytes go straight
 to one host buffer at the namespace's offset. This keeps the models simple
 and fast, makes a read return the last write no matter what the FTL did, and
 lets a mapping bug change timing but never corrupt data. The cost is that
-capacity is bounded by host RAM and data does not survive QEMU. The
+capacity is bounded by host RAM and data survives QEMU only with
+`persist_file`. The
 power-loss model (`power_loss=on`) is the one place the FTL thread applies
 data, because it has to roll back unflushed writes.
 

@@ -3,12 +3,12 @@ title: "Troubleshooting and FAQ"
 description: "Answers to the questions that come up most often in FEMU's issue tracker. Each one gives a short answer, the fix or workaround, and the issues where it came..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/troubleshooting.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/troubleshooting.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/troubleshooting.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/troubleshooting.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/troubleshooting.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/troubleshooting.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -123,10 +123,10 @@ Related issues: #2, #56, #136, #150, #168.
 
 As large as the host's free memory. FEMU keeps the whole device in host
 DRAM, so a 256 GiB device needs 256 GiB of free host RAM, plus the guest's
-RAM and the FTL tables. In BlackBox, CSD and KV mode the NAND geometry as
-a whole (every namespace plus spare space) may hold at most 2^31 - 1
-sectors of `secsz` bytes, just under 1 TiB with the default 512-byte
-sectors; a larger geometry is refused at start.
+RAM and the FTL tables. In BlackBox, CSD and KV mode the NAND geometry
+may hold at most 64 PiB, a line at most 2^31 - 1 sectors and the geometry
+at most 2^31 - 1 blocks. A larger geometry is refused at start; the
+[BlackBox errors](modes/blackbox.md) name the property to change.
 
 FEMU allocates the whole device at start-up and tries to lock it in memory.
 Under `sudo` the lock normally succeeds, so all of it must be free when QEMU
@@ -258,7 +258,8 @@ It does not model:
 
 - the time to copy data between guest memory and the device; the copy
   happens at once, and the model only delays the completion;
-- persistence: the device lives in host memory;
+- persistence in ZNS, OCSSD, KV and CXL modes: the device lives in host
+  memory (bbssd and NoSSD have `persist_file`);
 - power, heat or temperature changes (the reported temperature is the
   `temperature` property).
 
@@ -380,12 +381,43 @@ Related issues: #72, #114, #162.
 
 A guest reboot keeps the data, unless you trigger `simulate-power-loss` on
 a `power_loss=on` device, which drops the write buffer. Stopping QEMU loses
-it. FEMU keeps every NVMe namespace in host memory and never writes it to a
-file; there is no option
-to make it persistent. Snapshots and migration are refused
+it, unless the device has `persist_file`. That property keeps a bbssd or
+NoSSD device in a host file across runs, and `persist_ftl` keeps the FTL
+state too. QMP `femu-save-data` writes a checkpoint at any time.
+Snapshots and migration are refused
 ([security and limits](concepts/security-and-limits.md#migration-and-snapshots)).
 
-**Workaround:** keep data you need on the guest's boot disk or copy it out
-before you stop QEMU, and recreate the device contents after each start.
+**Workaround:** use `persist_file` on bbssd or NoSSD. To start many runs
+from one aged state, save a checkpoint once and load it with
+`persist_load_only=on`. In other modes, keep data on the guest's boot disk.
 
 Related issues: #52.
+
+## Why is there a FILE.lock next to my persist_file?
+
+A device with `persist_file=FILE` locks `FILE.lock` while it runs. A
+`femu-save-data` to FILE locks it during the save. The file is empty
+and stays after unplug and after QEMU exits.
+
+With `background=true`, `femu-save-data` copies the device state with
+the I/O paused, then replies. A thread writes the copy and holds the
+lock until the event `FEMU_SAVE_DATA_DONE`:
+
+```
+ QMP (I/O paused):  copy data, bitmaps, LSI, FTL --> resume --> reply
+ thread:            write FILE.XXXXXX, fsync, rename --> event
+```
+
+- The copy takes host memory of the size of the device.
+- One save runs per device. A second save fails until the event.
+- An unplug or the end of QEMU waits for the write, and sends no event.
+- The device's own `persist_file` is refused: its exit save owns it.
+
+```
+ device A: open FILE.lock --> flock --> ... unplug: close (file stays)
+ device B: open FILE.lock --> flock --> same file, so A and B see each other
+ (an unlink at unplug: B could lock a new FILE.lock while C holds the old)
+```
+
+The file is safe to delete only while no QEMU uses FILE. FEMU makes it
+with mode 0644, so other users can share a `persist_load_only` checkpoint.

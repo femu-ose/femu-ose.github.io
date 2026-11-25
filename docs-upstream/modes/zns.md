@@ -3,12 +3,12 @@ title: "Zoned Namespace SSD (ZNS)"
 description: "ZNS mode (femu_mode=3) emulates an NVMe SSD with the Zoned Namespace command set. The namespace is divided into zones. The host writes each zone..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/modes/zns.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/modes/zns.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/modes/zns.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/modes/zns.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/modes/zns.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/modes/zns.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -206,6 +206,34 @@ All of these are off by default.
 
 ```
 -device femu,devsz_mb=1024,femu_mode=3,zns_zrwa_size=64,zns_zrwafg_size=8,zns_zrwa_num=2
+```
+
+- **SLC zones.** `zns_slc_zones=N` runs the blocks of the first N
+  sequential zones in SLC mode. Each zone keeps the zone size. Its Zone
+  Capacity is what the blocks hold in SLC mode: each block keeps
+  `num_page / zns_flash_type` pages. A `zns_zone_cap` below that sets
+  the ceiling for SLC zones too. Reads, programs and erases take the SLC
+  times, and SMART Percentage Used rates their erases against the SLC
+  P/E rating.
+
+  The `zns_pg_*_lat` knobs set the native times. An SLC time
+  is capped at the native time, because an SLC-mode block is never slower
+  than the native mode of the same NAND.
+
+```
+ SLC time used = min(built-in SLC time, native time)
+   read:    native time = the fastest page type with zns_page_types
+   example: zns_flash_type=3, zns_pg_rd_lat=1000 --> SLC read 1000 ns
+```
+
+  `slc` in `query-femu` marks the SLC zones. Report Zones shows their
+  capacity, which tells them apart unless `zns_zone_cap` is lower.
+
+```
+ zone:  conv zones | SLC zones (N)        | native zones
+ ZCAP:  zone cap   | MIN(SLC pages x      | zone cap
+                   |   16 KiB, zone cap)  |
+ time:  native     | SLC rows             | native rows
 ```
 
 - **Conventional zones.** `zns_num_conv_zones=N` makes the first N zones

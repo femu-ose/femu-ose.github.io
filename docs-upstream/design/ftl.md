@@ -3,12 +3,12 @@ title: "The BlackBox FTL"
 description: "This chapter describes the flash translation layer (FTL) behind BlackBox mode (femu_mode=1): how it maps logical pages to NAND pages, how it organises NAND..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/ftl.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/ftl.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/ftl.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/ftl.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/ftl.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/ftl.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -161,9 +161,20 @@ A `struct ppa` packs a NAND location into 64 bits:
 The field widths bound the geometry: at most 4096 channels, 128 LUNs per
 channel, 16 planes per LUN, 65536 blocks per plane, 65536 pages per block and
 256 sectors per page. `bb_check_geometry()` refuses larger values, and also
-refuses a geometry whose total sector count exceeds `INT_MAX`, because the
-derived totals in `struct ssdparams` are `int`. The FTL always addresses
-whole pages; the `sec` field is unused by the mapping.
+refuses a geometry past the limits below. The device-wide sector, page and
+block counts in `struct ssdparams` are 64-bit; the counts of one line stay
+`int`. The FTL always addresses whole pages; the `sec` field is unused by
+the mapping.
+
+```
+ count               limit       reason
+ sectors per line    INT_MAX     line counts, persist file, GC
+ blocks              INT_MAX     block ids, query-femu block list
+ page bytes          16 MiB      page buffers
+ NAND bytes          2^56        op_pcent size math
+```
+
+The CXL-SSD mode keeps its own, lower page limit.
 
 ### NAND state
 
@@ -559,6 +570,71 @@ Forced GC runs per page, not once per command: one command can program more
 lines than the watermark keeps free, and a collection that starts after the
 last line is gone has nowhere to move pages to.
 
+The background pass does not wait for idle time. In `hw/femu/bbssd/ftl.c`,
+the FTL thread makes one attempt after each command. In
+`hw/femu/bbssd/ftl-line-gc.c`, each victim policy applies the 1/8 filter
+after it chooses its line. The filter divides in whole pages:
+
+```
+  background attempt (force = false)
+    victim = gc_policy choice
+    if victim.ipc < data pages of the line / 8:  no GC in this attempt
+    else:                                        copy victim.vpc pages, erase
+
+  cost of the filter, for data pages a multiple of 8
+    least invalid share of a background victim = 1/8
+    copies for each freed page                 <= 7
+    pages programmed for each freed page       <= 8
+
+  other sizes: the limit is rounded down
+    15 data pages:  limit 1, up to 14 copies for each freed page
+    < 8 data pages: limit 0
+```
+
+The bound covers background reclaim only. The C0h WAF also holds forced
+GC, translation, pad and parity pages.
+
+A device at or below the background watermark makes an attempt for each
+command. With random overwrites, the best victim then passes the limit by
+only a few pages. One measured workload of this kind gave a WAF of 7.76.
+This occurs when the namespace fills `gc_thres_pcent` of the lines. A
+namespace below that share, or a higher `gc_thres_pcent`, lets victims
+collect more invalid pages first.
+
+Equal watermarks do not turn off background GC. Forced GC checks before
+each page is programmed, and the background pass runs after the command.
+The last page of a write can open a new line and take the free count down
+to the threshold. A read can also start a background attempt there.
+
+For FDP, `fdp_bg_worth_collecting()` applies the same filter to a reclaim
+unit. That filter counts each page that the erase gives back. A unit with
+unwritten pages can thus pass.
+
+`gc_bg_invalid_pcent` sets another share for the filter. The default 0
+keeps the code path of the 1/8 filter. A value from 1 to 100 is a percent,
+compared with no division:
+
+```
+  ssd_bg_share_ok(inv, total)
+    pcent == 0:   inv >= total / 8                   (the 1/8 filter)
+    pcent >= 1:   inv x 100 >= total x pcent
+
+  line:   pass = ssd_bg_share_ok(ipc, data pages), or no valid page
+          when pcent >= 1
+  unit:   pass = no valid page, or
+          ssd_bg_share_ok(npages - vpc, npages)
+
+  users:  each background pass (after a command, gc_pace victim choice,
+          gc_idle_ms steps, FDP groups); a forced pass does not use the
+          result (FDP cost-benefit and fifo compute it while they scan)
+```
+
+A victim with no valid page always passes when the property is set. Its
+erase costs no copy. The bound on pages programmed for each page that
+background reclaim frees is then 100 divided by the property value. A high
+value moves work to forced GC, because the background pass frees fewer
+lines.
+
 A GC step returns -1 when there is no victim, when the background filter
 rejects it, or when the victim's valid pages cannot all be moved; the forced
 loop then stops. With Streams on, a step also fails
@@ -605,18 +681,19 @@ on when commands arrive.
       new = next page of the data pointer        (stream pointer for
             (takes a free line if it has none)    Streams data)
       none? requeue the victim, return -1
-      NAND read at the old page                  (GC_IO)
+      NAND read at the old page                  (GC_IO, from now)
       lpn = rmap[old]
       maptbl[lpn] = new, rmap[new] = lpn
       old page -> INVALID, rmap[old] = none
-      NAND program at the new page               (GC_IO)
+      NAND program at the new page               (GC_IO, from the read end)
+      victim fence = max(fence, program end)
       gc_write_pages++
     |
     v
   erase: for ch in 0..nchs-1, lun in 0..luns_per_ch-1:
     mark each plane's block free: erase_cnt++, read_cnt = 0
-    one multi-plane erase of the LUN's blocks    (GC_IO, tplebsy between
-                                                  planes)
+    one multi-plane erase of the LUN's blocks    (GC_IO, from the fence,
+                                                  tplebsy between planes)
     |
     v
   line -> free list tail
@@ -705,11 +782,64 @@ namespaces (their FTL comes from another device), and `namespace_modes`.
 
 ### How GC time is charged
 
-GC operations enter the NAND model with `stime = 0`, which the media bridge
-replaces with the current host time. Each one moves its LUN's
-next-available time forward, and the latency it returns is discarded. GC
-time therefore reaches the host only through the LUN timelines: a later host
-read or program on a LUN that GC is using starts when GC is done with it.
+A GC read starts at the host time of its pass (see below). Each GC
+operation moves its LUN's next-available time forward. GC time therefore
+reaches the host only
+through the LUN timelines: a later host read or program on a LUN that GC is
+using starts when GC is done with it.
+
+GC keeps the order of a real SSD (`gc_erase_order=on`, the default):
+
+- A copy program starts when its read ends, because its data must be in
+  DRAM first.
+- Each line has a fence: the latest end of a copy program of its pages.
+  The erases of the line start at the fence, or now if it is earlier.
+- With `pe_suspend` or `read_prio`, GC seals the LUN of the source page
+  before its read, so the read cannot suspend or pass the program that
+  wrote the page. It seals the LUN of the copy after its program, so a
+  later read cannot move the copy past the erase.
+- A read of a failed or offline die reads the other dies of its stripe,
+  so GC seals every die before such a read.
+- A collection pass reads the host clock once, at its start. All its
+  reads, programs and erases take that time as "now". The LUN timelines
+  still put them in order, so the host CPU time of the pass does not
+  stretch the modelled work. A pass is one victim line, FDP reclaim unit
+  or merge, or one forced loop of a host command over several victims.
+
+```text
+  LUN 0  |--GC R--|                    |--erase of the victim block--|
+  LUN 1           |--GC W (the copy)--|
+                  ^ read end            ^ fence: the erase starts here
+```
+
+The fence lives in the line, so a victim that goes back to the queue, or a
+paced victim (`gc_pace`), keeps it until its erase. These copies set it:
+
+- line GC, and FDP GC with its refresh and pSLC pool fold;
+- DFTL translation page moves and copybacks;
+- the page copies of hybrid and fast merges.
+
+An FDP reset clears the fence. KV GC books the same order itself. It does
+not seal, so with `pe_suspend` or `read_prio` a read can move a KV copy.
+A controller with `cxl_ssd` uses the FTL of the CXL medium. That FTL keeps
+the order, so the controller refuses `gc_erase_order=off`.
+
+Two limits remain:
+
+- With `prog_pass2_ns` the fence is the end of the coarse pass. The model
+  keeps the data in the controller buffer until the fine pass.
+- `persist_ftl` does not save a fence, so a loaded FTL has none. The
+  property is not in the digest, as `pe_suspend` and `read_prio` are not.
+
+`gc_erase_order=off` restores the old timing of each path. A GC read,
+program and erase start at the time GC runs. So an erase on one LUN can
+start before a copy on another LUN ends. A DFTL translation page copy
+still programs after its read, as before.
+
+The property changes only timing. For a given sequence of victims the
+page counts and WAF are the same. A victim choice that depends on time
+(cost-benefit, retention refresh, idle maintenance) can pick other
+victims, and then the counts can differ.
 
 ```text
   LUN 3 timeline   |--host W--|--GC R--|--GC W--|--GC W--|--erase-------|--host R--|
@@ -730,6 +860,41 @@ read or program on a LUN that GC is using starts when GC is done with it.
 
 The LUN field `gc_endtime` is updated as GC programs and erases, and the
 channel field is never written; nothing reads either.
+
+#### Firmware time of a move (`fw_gc_page_ns`)
+
+A real controller runs each move on a core: it takes the read completion,
+checks it, picks the destination and updates the map. With
+`fw_gc_page_ns` above 0, each FTL has one GC firmware line. Each timed
+move takes one slot on it, after its read and before its program.
+
+```text
+  LUN s     |--GC R--|
+  GC fw              |--slot A--|--slot B--|      one line per FTL
+  LUN d                         |--GC W A--|
+  LUN e                                    |--GC W B--|
+```
+
+- An off-chip move: the slot starts at the latest of the read end, the end
+  of the slot before it, and now. The program starts at the slot end.
+- A copyback takes its slot first, then the die operation.
+- GC, paced GC, read reclaim, refresh, wear levelling, the RAIN rebuild,
+  FDP collection and DFTL translation page moves all take slots on the
+  same line. Merges, tier folds and KV collection are refused.
+- The line is apart from `fw_cores`. The host sees the slot only through
+  the LUNs, as all GC time: a busy destination LUN hides it.
+- Untimed GC (admin 0xEF code 2) takes no slot.
+- Log page C0h offsets 336 and 344 count the slots and their time from
+  realize. For bbssd, `query-femu` also gives `gc-fw-pages` and
+  `gc-fw-ns`.
+
+The slot delays copy programs, so the erase of a victim must wait for
+them. Thus a value above 0 needs `gc_erase_order` (the default) and is
+refused with `gc_erase_order=off`.
+
+Limit of the model: the line serves moves in the order the FTL books
+them. A move with a slow read can hold up a move whose read ended before
+it.
 
 ### Paced collection (`gc_pace`)
 
@@ -896,6 +1061,8 @@ handle's reclaim unit (`fdp_buffer_destage()` in
 `host_write_pages` counts pages when the host writes them and
 `nand_write_pages` when they are programmed, so a buffer that absorbs
 overwrites makes the write amplification factor drop below 1.
+`query-femu` reports the pages of the idle write-back apart, as
+`idle-write-back-pages`. Log page C0h has no field for them.
 
 ### Power loss
 
@@ -1487,6 +1654,61 @@ Rules:
   buffer, Streams, idle collection, open-block maintenance, the injected
   error rates and others; realize names the property).
 
+### Preconditioning at realize (`precon_fill_pct`)
+
+A new device has an empty map and only free lines, so a study that skips
+the fill measures a new drive. `precon_fill_pct` fills the namespace at
+realize, before the guest boots. Each planned page write goes through
+`bb_ftl_process_req()`, the call the FTL thread makes for a guest write.
+So the map, the lines, the write pointers, the wear and the collection
+end as after the same writes from the host.
+
+```text
+  realize: persist_file --> plan (no host time) --> PEL --> FTL thread
+  plan:    phase 1: logical pages 0 .. F-1, once, in order
+           phase 2: W more writes over the filled pages, seq or rand
+           every 1024 writes and at the end: booked NAND time to idle
+           end: Flush (write buffer), traffic counters to 0
+  F = pages * precon_fill_pct / 100,  W = F * precon_overwrite_pct / 100
+```
+
+| Property | Effect |
+| --- | --- |
+| `precon_fill_pct` | percent of the logical pages that phase 1 writes; 0 (default) is off |
+| `precon_overwrite_pct` | phase 2 writes in percent of the filled pages, 0 to 1000 |
+| `precon_pattern` | `rand` (default, uniform over the filled pages) or `seq` |
+| `precon_seed` | seed of the `rand` order (splitmix64) |
+
+Rules:
+
+- Factory writes are not host writes. The host, NAND, collection,
+  translation, pad and parity page counters start at zero, so the WAF
+  of log page C0h and `query-femu` counts the study only. The erase
+  counts and the rest of the wear stay. `query-femu` reports the run in
+  the `precondition` member.
+- The device data does not change: a filled LBA reads zeros, as after a
+  host write of zeros, and the LBA counts as written.
+- Line ages keep the realize time, as on a drive filled just before it
+  ships.
+- With `persist_ftl` and a file that holds FTL state, the saved state
+  wins and no plan runs. A file with data and no FTL state fails realize.
+- Each planned write is one flash page, so the LBA size must divide the
+  page, the namespace has no metadata, and one page fits `mdts`.
+- The first version takes one bbssd namespace with page mapping. Realize
+  refuses the knobs whose decisions read the clock or a data age
+  (`gc_policy=cost-benefit`, `gc_idle_ms`, `tier_mode`,
+  `pd_open_close_sec`, `retention_limit_sec`, `rber_ppb`, `gc_copyback`,
+  `buffer_low_pcent`), the end-of-life admission, `power_loss`,
+  `durable_at_done`, Streams and `err_write_fail_ppm`. It also refuses
+  other mappings, several namespaces, `namespace_modes`, `ns_mgmt`,
+  shared namespaces, `shared_ftl`, FDP and `cxl_ssd`.
+- Realize holds the QEMU main lock during the plan, and the time grows
+  with F + W. A log line reports each tenth of the plan.
+
+```
+-device femu,femu_mode=1,nchs=2,luns_per_ch=4,blks_per_pl=64,op_pcent=25,precon_fill_pct=90,precon_overwrite_pct=200,precon_seed=1
+```
+
 ## Fault insertion
 
 `err_read_unc_ppm` and `err_write_fail_ppm` turn a rate into a period,
@@ -1636,18 +1858,34 @@ lists the offsets.
 
 | C0h field | FTL counter | Moves when |
 | --- | --- | --- |
-| WAF x 1000 | (nand + gc) x 1000 / host | after the first host write |
+| WAF x 1000 | (nand + gc + translation + pad + parity) x 1000 / host: `nand_write_pages`, `gc_write_pages`, `map_write_pages`, `pd_pad_pages` and `parity_pages` over `host_write_pages` | after the first host write |
 | host write pages | `host_write_pages` | Write, the destination of Copy, and Write Zeroes without Deallocate, per page, buffered or not |
 | GC write pages | `gc_write_pages` | GC, read reclaim and log-block merges relocate a page |
-| NAND write pages | `nand_write_pages` | a host page is programmed |
+| NAND write pages | `nand_write_pages` | a host page is programmed; GC copies are not counted here |
 | max block reads | largest `read_cnt` | NAND reads; reset by erase |
 | read reclaims, retention refreshes | `read_reclaims`, `retention_refreshes` | a queued line is rewritten |
 | buffer reads and read hits | `sp.read_cnt`, `sp.read_hit_cnt` | host read pages, and those the buffer held |
 | buffer writes and write hits | `sp.write_cnt`, `sp.write_hit_cnt` | host write pages, and those already buffered |
 | hybrid switch, full merges, merge erases | `struct femu_map_hybrid` | `mapping=hybrid` only |
+| GC firmware slots and their ns | `gc_fw_pages`, `gc_fw_ns` | a timed move with `fw_gc_page_ns` above 0 |
 
 The buffer read and write counts move with or without a buffer, so their
 ratio is the hit rate. Telemetry log 07h captures the same 512 bytes.
+
+The name `nand_write_pages` does not mean each page programmed to NAND. In
+bbssd, CSD and FDP it counts host pages only. The data pages that a run
+programs are the total of two counters. A KV namespace with
+`kv_index=lsm` also adds its merge programs to `nand_write_pages`.
+
+```
+  counter            host pages  GC copies  translation, pad, parity
+  host_write_pages   yes         no         no    (pages the host sent)
+  nand_write_pages   yes         no         no    (host pages programmed)
+  gc_write_pages     no          yes        no
+  WAF numerator      yes         yes        yes
+
+  data pages programmed = nand_write_pages + gc_write_pages
+```
 
 ### SMART and Endurance Group
 
@@ -1692,8 +1930,9 @@ does inside the FTL and what it interacts with.
 
 | Property | Effect in the FTL | Interacts with |
 | --- | --- | --- |
-| `gc_thres_pcent` | background GC watermark | must not exceed `gc_thres_pcent_high` |
-| `gc_thres_pcent_high` | forced GC watermark; sizes the reserve | lower values cost exposed capacity |
+| `gc_thres_pcent` | background GC watermark: one attempt after each command, for a victim with 1/8 or more of its pages invalid ([triggers](#triggers-and-watermarks)) | must not exceed `gc_thres_pcent_high` |
+| `gc_thres_pcent_high` | forced GC watermark, with no 1/8 filter; sizes the reserve | lower values cost exposed capacity |
+| `gc_bg_invalid_pcent` | least invalid share of a background victim, in place of 1/8 ([triggers](#triggers-and-watermarks)) | lines and FDP reclaim units; also the victim choice of `gc_pace` and `gc_idle_ms`; forced GC does not use it |
 | `gc_policy` | line victim selection | under FDP, the reclaim unit strategy; needs `gc_strategy=0` |
 | `gc_seed` | seed for the `random` and `d-choice` policies and FDP random reclaim | no effect on the other policies |
 | `gc_pace` | paced collection: copies the victim in step with host writes ([paced collection](#paced-collection-gc_pace)) | replaces the background pass; refused where `blk_pe_limit` is, and under FDP |
@@ -1831,20 +2070,28 @@ calibrated against a specific commercial drive.
 
 ## Extending the FTL
 
+The [extension interface](../development/extension-interface.md) gives the
+rules that every mapping scheme and GC policy must keep: callers, time
+units, and the state a hook may change.
+
 ### Adding a GC victim policy
 
 1. Write `static struct line *select_victim_line_&lt;name&gt;(struct ssd *ssd,
    bool force)` in `hw/femu/bbssd/ftl-line-gc.c`. Candidates are the lines in
    `ssd->lm.victim_line_pq`; slots `1` to `size - 1` of `pq->d[]` hold them.
-2. Apply the background filter: when `!force` and the line has fewer than
-   `pgs_per_line / 8` invalid pages, return NULL and leave the queue as it
-   was.
+2. Apply the background filter with `gc_line_worth()`: when `!force` and the
+   line has fewer than `ssd_line_data_pgs() / 8` invalid pages, return NULL
+   and keep the same lines in the queue. `random` takes its candidate out and
+   puts it back, which can change the heap order of equal keys.
 3. Remove the chosen line with `pqueue_remove()` (or `pqueue_pop()` for the
    top), which sets `line->pos` to 0. The victim count is the queue size,
    so there is no counter to keep. `reclaim_line()` expects a line that is
    in no list.
-4. Add `{ .name = "<name>", .select_victim_line = ... }` to
-   `femu_ftl_policies[]`. `femu_ftl_policy_known()` then accepts the name.
+4. Add `{ .name = "<name>", .select_victim_line = ..., .fdp_strategy = ... }`
+   to `femu_ftl_policies[]`. `fdp_strategy` is the reclaim unit strategy
+   that the name selects under FDP, or `FEMU_FDP_FROM_GC_STRATEGY`. The table
+   check refuses a policy without it. `femu_ftl_policy_known()` then accepts
+   the name.
 5. Describe it in the `gc_policy` description in `hw/femu/femu-props.c`,
    regenerate the property reference, and add a qtest that tells the policy
    apart from greedy.
@@ -1861,12 +2108,12 @@ calibrated against a specific commercial drive.
    then grows by one line and Streams are refused. Set `uses_cmt` to get the
    DFTL cost model.
 4. For merges, provide `needs_reclaim` and `reclaim(ssd, budget)`.
-   `reclaim()` charges its own NAND operations and returns the latency to add
-   to the triggering request. `reclaim_per_page` runs it after every page
+   `reclaim()` charges its own NAND operations and returns their latency. The
+   caller joins it to the triggering request with MAX. `reclaim_per_page` runs it after every page
    instead of once per request. Allocate a destination before invalidating
    the source, so a full device never loses the only copy.
 5. Provide `trim` if the scheme keeps per-page state.
-6. Add the ops to `femu_mapping_extra[]` in `hw/femu/bbssd/ftl-map.c`, declare
+6. Add the ops to `femu_mapping_list[]` in `hw/femu/bbssd/ftl-map.c`, declare
    them in `ftl-internal.h`, and add the file to the FEMU source list in
    `hw/femu/meson.build`.
 

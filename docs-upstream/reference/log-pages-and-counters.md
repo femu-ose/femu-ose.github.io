@@ -3,12 +3,12 @@ title: "Log pages and counters"
 description: "How to read FEMU's own counters from the guest. Device properties are in properties.md, and the counters of femu-cxl-ssd are QOM properties listed in..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/reference/log-pages-and-counters.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/log-pages-and-counters.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/log-pages-and-counters.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/reference/log-pages-and-counters.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/log-pages-and-counters.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/log-pages-and-counters.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -25,10 +25,10 @@ own media counters, little-endian at these offsets (`FemuStatsLog` in
 
 | Offset | Size | Field |
 | --- | --- | --- |
-| 0 | 4 | Write amplification factor, scaled by 1000: (pages programmed + pages relocated by garbage collection + pad pages at offset 264 + translation pages at offset 280) x 1000 / pages the host asked to program |
+| 0 | 4 | Write amplification factor, scaled by 1000: (host pages programmed + pages relocated by garbage collection + pad pages at offset 264 + translation pages at offset 280 + parity pages) x 1000 / pages the host asked to program |
 | 8 | 8 | Pages the host asked to program |
 | 16 | 8 | Data pages relocated by garbage collection |
-| 24 | 8 | Pages actually programmed |
+| 24 | 8 | Host pages actually programmed; the pages at offset 16 are not included |
 | 32 | 8 | Reads of the most-read block since its erase |
 | 40 | 8 | Lines rewritten because of read stress (reclaim units under FDP) |
 | 48 | 8 | Lines rewritten because of retention age (reclaim units under FDP) |
@@ -67,13 +67,17 @@ own media counters, little-endian at these offsets (`FemuStatsLog` in
 | 312 | 8 | Host page reads with a soft decode, passed or failed (`rber_ppb`) |
 | 320 | 8 | Host page reads past the decode limit: soft decode failed, or failed with it off (`rber_ppb`) |
 | 328 | 8 | Blocks an erase failure killed (`erase_fail_ppm`); each one also counts as a grown bad block when it leaves service |
+| 336 | 8 | Page moves that took a GC firmware slot (`fw_gc_page_ns`): GC, read reclaim, refresh, wear levelling and translation page moves |
+| 344 | 8 | Firmware time of those slots in ns: core time, not the host wait (`fw_gc_page_ns`). Offsets 336 and 344 are read live and count from realize; `persist_ftl` does not keep them |
 
-Bytes 4-7 and 336-511 are reserved and read as zero. The counters are summed
+Bytes 4-7 and 352-511 are reserved and read as zero. The counters are summed
 over the controller's bbssd, CSD and KV namespaces (the block read count is the
 largest of them); other modes leave them zero. The write amplification factor
 stays zero until the host has written a page.
 Bytes 8 and 24 are equal when no write buffer is configured; a buffer that
 absorbs repeated writes to one page makes the factor drop below 1.
+For bbssd, CSD and FDP, offset 24 counts host pages only. The data pages
+programmed to NAND are then the total of offsets 16 and 24.
 
 A KV namespace with `kv_index=lsm` adds its merge programs to offset 24. It
 adds the meta pages that value GC moves to offset 16. Thus its factor

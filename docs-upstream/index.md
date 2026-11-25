@@ -4,12 +4,12 @@ description: "Start with the goal you have. What changed since the last release 
 slug: /
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/README.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/README.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/README.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/README.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/README.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/README.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -34,12 +34,22 @@ Read these in order:
 4. [Quick start](getting-started/quick-start.md): build, boot a BlackBox SSD,
    run fio and read the write amplification factor.
 
+To build in a container instead, or to work in a devcontainer, see
+[Container](getting-started/container.md).
+
 ## I want to learn by doing
 
 The [tutorials](tutorials/index.md) walk through nine tasks in a real
 guest, with the output each step should print: a first SSD, GC and WAF,
 ZNS, FDP, latency tuning, several namespaces, KV, CXL memory and
 configuration files.
+
+## I teach a course
+
+The [teaching labs](labs/index.md) are four graded labs: GC and WAF,
+hot and cold data, DFTL, and FDP. In each one, a student predicts a
+number, measures it on a VM in under 30 minutes, and explains the gap.
+Each lab has an answer key for the instructor.
 
 ## I want a specific kind of SSD
 
@@ -54,7 +64,7 @@ and what the guest needs. In short:
 | A Zoned Namespace SSD | ZNS (`femu_mode=3`) | `run-zns.sh` | [ZNS](modes/zns.md) |
 | A host-managed OpenChannel SSD | OCSSD (`femu_mode=0`) | `run-whitebox.sh` | [OCSSD](modes/ocssd.md) |
 | A key-value SSD | KV (`femu_mode=5`) | `run-kvssd.sh` | [KV](modes/kvssd.md) |
-| Computational storage | CSD (`femu_mode=4`) | `run-csd.sh` | [CSD](modes/csd.md), [CSD guest tools](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/tests/csd/README.md) |
+| Computational storage | CSD (`femu_mode=4`) | `run-csd.sh` | [CSD](modes/csd.md), [CSD guest tools](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/tests/csd/README.md) |
 | NVMe Computational Programs and Subsystem Local Memory | CSD with `csd_slm_size`, `csd_cp=on` | none | [CP and SLM](features/cp-slm.md) |
 | Flexible Data Placement | BBSSD with `femu-subsys,fdp=on` | `run-blackbox-fdp.sh` | [FDP](features/fdp.md) |
 | One NAND timing file for bbssd and ZNS | `nand_profile` | none | [NAND profiles](features/nand-profiles.md) |
@@ -89,6 +99,9 @@ The guest kernel each mode needs is in
   of a bbssd namespace, the reclaim units of an FDP namespace, or the
   zones of a znssd namespace. `query-femu-stages` gives the time of
   each stage of an I/O command, with `io_stages=on`.
+- [QMP query-stats](reference/query-stats.md): the counters of every
+  `femu` device through QEMU's generic `query-stats` command, provider
+  and target `femu`, with types and units in `query-stats-schemas`.
 - [Changelog](changelog.md): what changed since femu-v9.0.1, including
   properties that are now refused and settings whose effect changed.
 - [Scripts and tools](reference/scripts.md): every shipped script and tool,
@@ -131,6 +144,12 @@ two differ.
 
 - [Measuring](guides/measuring.md): WAF and counters from log page C0h,
   SMART, CXL counters, fio recipes per mode, repeatable numbers.
+- [Trace replay and I/O shapes](guides/trace-replay.md): replay an
+  `io_trace` capture or a public block trace with fio, a shape report,
+  and rate-limited fio jobs for accelerator workload shapes.
+- [Workload recipes](recipes/index.md): DLIO, DiskANN vector search,
+  LLM KV-cache offload and RocksDB on a FEMU device, with no accelerator
+  in the guest. Each recipe ran on a host; parts are not yet confirmed.
 - [Performance tuning](guides/performance-tuning.md): pollers, CPU pinning,
   hugepages, NUMA, host settings, and what each knob trades.
 
@@ -146,12 +165,21 @@ two differ.
 
 - [Testing](guides/testing.md): unit tests, the qtests, the documentation
   checks, guest-side tests, and how to add a test.
+- [Porting an old fork](guides/porting-old-forks.md): move a fork of
+  femu-v5.2 to femu-v9.0.1 onto master, with a symbol map from git, the
+  hook points, old and current command lines, and the checks to run.
 - [Keeping the documentation correct](development/docs-maintenance.md): the
   generated references, the mode table and the example checks.
+- [QEMU base](development/qemu-base.md): the QEMU version under FEMU, and
+  each QEMU file that FEMU changes.
+- [Releases](development/release.md): the release checklist and what a
+  release promises.
+- [Extension interface](development/extension-interface.md): the hook tables
+  of modes, mapping schemes and GC policies, with their rules and versions.
 - [Code structure](development/code-structure.md): what lives where under
   `hw/femu/`, and where to start a change. [Architecture](concepts/architecture.md)
   explains how the parts work together.
-- [Contributing](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/CONTRIBUTING.md): style, tests, sign-off and pull
+- [Contributing](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/CONTRIBUTING.md): style, tests, sign-off and pull
   requests.
 - [AI policy](ai-policy.md): using AI coding tools, disclosure with
   `Assisted-by:`, and what is not allowed.
@@ -162,8 +190,8 @@ two differ.
 ## How to cite
 
 If you use FEMU in your research, cite the FAST '18 paper. The BibTeX entry
-is in [the README](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/README.md#primary-citation), and
-[CITATION.cff](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/CITATION.cff) has the same entry for citation tools.
+is in [the README](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/README.md#primary-citation), and
+[CITATION.cff](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/CITATION.cff) has the same entry for citation tools.
 If you use FDP, the CXL SSD or CSD, also cite the paper that mode comes from:
 [WARP](features/fdp.md#citation) (FAST '26), [Cylon](modes/cxl-ssd.md#citation)
 (FAST '26) or [CEMU](modes/csd.md#citation) (ASPLOS '26).

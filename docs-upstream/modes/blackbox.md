@@ -3,12 +3,12 @@ title: "BlackBox SSD (BBSSD)"
 description: "BlackBox mode (femu_mode=1) emulates a conventional NVMe SSD: the device runs its own flash translation layer (FTL), garbage collection (GC) and NAND..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/modes/blackbox.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/modes/blackbox.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/modes/blackbox.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/modes/blackbox.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/modes/blackbox.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/modes/blackbox.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -100,7 +100,8 @@ How the time is computed: [timing model](../concepts/timing-model.md#nand-operat
 - `cmd_addr_lat`, `pg_xfer_lat` (or `ch_xfer_lat`) and `status_lat` add a
   shared channel bus. It is modelled only when one of them is non-zero.
 - `pe_suspend` and `tsusp_ns` let a read suspend a program or erase on its
-  LUN.
+  LUN. With `buffer_size`, a Flush waits for the moved programs and holds
+  them in place.
 - `read_prio` lets a read go ahead of the programs and erases queued on its
   LUN; it waits only for the one that runs.
 - `trim_lat_ns` charges each Dataset Management deallocate range.
@@ -109,9 +110,84 @@ How the time is computed: [timing model](../concepts/timing-model.md#nand-operat
 
 Properties: [garbage collection, mapping and caches](../reference/properties.md#garbage-collection-mapping-and-caches).
 
-Background GC starts when the share of lines in use reaches
-`gc_thres_pcent` (75). Foreground GC runs inside writes from
-`gc_thres_pcent_high` (95). `gc_policy` picks the victim line:
+Two rules start GC. Each rule compares the free lines with a threshold.
+
+```
+ background rule: after each command that reaches the FTL with no error
+        |
+        v
+ free lines <= (1 - gc_thres_pcent / 100) x lines ?  --no-->  no attempt
+        | yes
+        v
+ gc_policy picks one closed line (the victim)
+        |
+        v
+ invalid pages >= 1/8 of its data pages ?  --no-->  no GC in this attempt
+        | yes
+        v
+ copy its valid pages and erase it: one line for each attempt
+
+ forced rule: at the start of a write and before each page it programs
+        |
+        v
+ free lines <= (1 - gc_thres_pcent_high / 100) x lines ?  --no-->  write
+        | yes
+        v
+ collect victims with no 1/8 test, until free lines are above the
+ threshold or no victim is left
+```
+
+- The background rule starts when the share of lines in use reaches
+  `gc_thres_pcent` (75). It makes one attempt after each command, reads
+  included. It does not wait for idle time.
+- The background rule takes a victim only when its invalid pages are at
+  least its data pages / 8, rounded down. For 16 data pages the limit is 2.
+  For 15 data pages it is 1, so the share can be below 1/8.
+- The forced rule runs inside writes from `gc_thres_pcent_high` (95). It
+  has no 1/8 test.
+- With FDP the two rules are the same. They count free reclaim units in
+  each reclaim group.
+
+The 1/8 test permits a victim that is 7/8 valid. Such a victim costs 7
+copies for each page that it frees. Let the data pages of a line be a
+multiple of 8. Background reclaim then programs at most 8 pages for each
+page that it frees.
+
+A namespace that fills `gc_thres_pcent` of
+the lines keeps the device at the background threshold at all times. Each
+command then starts an attempt. One measured random overwrite workload of
+this kind gave a WAF of 7.76.
+
+To prevent this, keep the namespace below that share of the lines. A higher
+`gc_thres_pcent` has the same effect. Equal values of the two properties
+remove the space between the thresholds. They do not turn off the
+background rule. The background attempt comes after the command, and the
+last page of a write can take the free count down to the threshold.
+
+`gc_bg_invalid_pcent` replaces the 1/8 test of the background rule. It is
+the least percent of invalid pages in a background victim, from 1 to 100.
+A victim with no valid page always passes. The default 0 keeps the 1/8
+test, and the forced rule does not use the property.
+
+```
+ gc_bg_invalid_pcent   background victim must have    copies for each
+                                                      freed page, at most
+ 0 (default)           invalid pages >= pages / 8     7 (pages a multiple
+                       (rounded down)                 of 8)
+ 25                    invalid x 100 >= pages x 25    3
+ 50                    invalid x 100 >= pages x 50    1
+ 100                   no valid page                  0
+```
+
+```
+-device femu,devsz_mb=1024,femu_mode=1,gc_bg_invalid_pcent=50
+```
+
+With a high value the background rule takes fewer victims. The free lines
+then fall to the forced threshold sooner, and the forced rule collects
+inside writes.
+
+`gc_policy` picks the victim line:
 
 - `greedy` (the default): the line with the fewest valid pages.
 - `random`: a random line among the GC candidates.
@@ -356,7 +432,10 @@ sudo fio --name=age --filename=/dev/nvme0n1 --direct=1 --ioengine=libaio \
 Read the write amplification factor and media counters from the vendor log
 page C0h. The first four bytes are the WAF times 1000, bytes 4 to 7 are
 reserved, and the three 8-byte counters from byte 8 are host pages written,
-pages GC moved, and pages programmed:
+pages GC moved, and host pages programmed. The third counter does not
+include the pages that GC moved. The data-page programs of a run are the
+total of the second and third counters. Translation, pad and parity pages
+are not in either counter:
 
 ```sh
 sudo nvme get-log /dev/nvme0 --log-id=0xc0 --log-len=512 -b | od -An -t u4 -N 4
@@ -394,7 +473,10 @@ The common ones:
 | `FEMU bbssd: namespace 1 exposes 1024 MiB of the 1024 MiB this geometry has, leaving garbage collection no room; expose at most 960 MiB per namespace (lower devsz_mb, or set op_pcent)` | `devsz_mb` (or the namespace size) does not leave the free lines GC needs. Lower `devsz_mb`, grow the geometry, or set `op_pcent`. |
 | `FEMU bbssd: the geometry has only N lines, fewer than the M garbage collection needs free` | `blks_per_pl` is too small for the reserve that `gc_thres_pcent_high`, `hot_cold_sep`, Streams and log-block mapping add up to. |
 | `FEMU bbssd: nchs must be greater than 0, got 0` | A geometry property is 0 or negative. The same message names any of them. |
-| `FEMU bbssd: the geometry describes N sectors, which exceeds the 2147483647 the FTL can address; ...` | The NAND is too large; reduce one of the geometry properties. |
+| `FEMU bbssd: a line has N sectors, more than 2147483647; ...` | A line is one block of every plane. Reduce `secs_per_pg`, `pgs_per_blk`, `pls_per_lun`, `luns_per_ch` or `nchs`. To keep the capacity, raise `blks_per_pl` too. |
+| `FEMU bbssd: the geometry has N blocks, more than 2147483647; ...` | Reduce `blks_per_pl`, `pls_per_lun`, `luns_per_ch` or `nchs`. To keep the capacity, raise `pgs_per_blk` too. |
+| `FEMU bbssd: a page has N bytes, more than 16777216; ...` | `secsz` times `secs_per_pg` is above 16 MiB. |
+| `FEMU bbssd: the geometry has more than 72057594037927936 bytes of NAND; ...` | The NAND is above 64 PiB. Reduce `secsz` or a geometry axis. |
 | `FEMU bbssd: unknown mapping "x"`, `unknown gc_policy "x"`, `unknown cache_evict "x"; ...` | A misspelled policy name. |
 
 If the host cannot allocate `devsz_mb` (or, with `op_pcent`, the raw NAND)
@@ -432,8 +514,9 @@ The namespace must fit in the remaining lines.
   poller, which needs a host core. Give each `femu-poller` thread and the
   `FEMU-FTL-Thread` a core of its own
   ([timing model](../concepts/timing-model.md#compute-then-hold)).
-- **Data is gone after QEMU exits.** FEMU keeps the device only in host
-  memory and writes nothing to a file. A guest reboot keeps the data.
+- **Data is gone after QEMU exits, unless `persist_file` keeps it.** FEMU
+  keeps the device in host memory. A guest reboot keeps the data.
+  `persist_ftl` keeps the FTL state too.
 
 Related issues: #16, #50, #52, #92, #113, #130, #132, #137.
 

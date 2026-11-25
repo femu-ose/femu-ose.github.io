@@ -3,12 +3,12 @@ title: "Supported combinations"
 description: "Each section is a device property and the refusals that name it: the messages realize, or a runtime setter, gives for a combination FEMU does not support. A..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/reference/combinations.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/combinations.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/combinations.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/reference/combinations.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/combinations.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/combinations.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -168,6 +168,7 @@ own description allows. A message keeps its format directives (`%s`,
 
 ## `cxl_ssd`
 
+- FEMU bbssd: gc_erase_order=off is not supported with cxl_ssd: the controller uses the FTL of the CXL medium, which keeps the order
 - cxl_ssd must name a realized femu-cxl-ssd
 - cxl_ssd requires %s
 - cxl_ssd requires the femu-cxl-ssd to have ftl=on
@@ -176,6 +177,7 @@ own description allows. A message keeps its format directives (`%s`,
 - femu: onfi_mode is not supported with cxl_ssd
 - femu: the pd_* properties are not supported with cxl_ssd
 - hmb_mb is not supported with cxl_ssd
+- mem_limit is not available with cxl_ssd
 
 ## `devsz_mb`
 
@@ -239,7 +241,6 @@ own description allows. A message keeps its format directives (`%s`,
 ## `entries`
 
 - entries must be in [1, 65534]
-- femu: %s needs queues x (entries + 1) of at most %d
 
 ## `eol_read_only`
 
@@ -307,6 +308,7 @@ own description allows. A message keeps its format directives (`%s`,
 
 - csd_slm_size and csd_cp need femu_mode=4
 - femu_mode must be 0 (OpenChannel), 1 (black-box), 2 (no-SSD), 3 (zoned), 4 (computational storage) or 5 (key-value)
+- io_causes needs femu_mode=1 and no namespace_modes
 - kv_index=lsm and the kv_lsm_* knobs need a key-value namespace (femu_mode=5 or kvssd in namespace_modes)
 - kv_max_keys needs a key-value namespace (femu_mode=5 or kvssd in namespace_modes)
 - kv_pack=off needs a key-value namespace (femu_mode=5 or kvssd in namespace_modes)
@@ -314,14 +316,25 @@ own description allows. A message keeps its format directives (`%s`,
 - mode=%s and femu_mode=%u name different modes
 - ocssd is a controller mode: femu_mode and namespace_modes must both select it, or neither
 - persist_ftl needs femu_mode=1 (bbssd)
+- zns_slc_zones needs a zoned namespace (femu_mode=3 or znssd in namespace_modes)
 
 ## `flash_type`
 
 - flash_type must be 1 (SLC), 2 (MLC), 3 (TLC) or 4 (QLC)
 
+## `fused_cw`
+
+- femu: fused_cw is not supported with %s
+- femu: fused_cw needs MDTS to hold one block of the largest LBA format
+
 ## `fw_cores`
 
 - fw_cores must be 1 to 64, got %u
+
+## `fw_gc_page_ns`
+
+- femu: fw_gc_page_ns is not supported with %s
+- femu: fw_gc_page_ns must not be negative
 
 ## `fw_slots`
 
@@ -329,11 +342,20 @@ own description allows. A message keeps its format directives (`%s`,
 - fw_slots must be 0 (auto) to 7
 - ocp needs fw_slots of 3 or more (FWUP-6)
 
+## `gc_bg_invalid_pcent`
+
+- gc_bg_invalid_pcent must be 0 to 100, got %d
+
 ## `gc_copyback`
 
 - FEMU bbssd: die_parity and rain_parity need two dies at least and mapping=page, and does not work with mp_program, mp_read, onfi_cache_read, gc_copyback, rber_ppb, KV, namespace_modes or FDP; parity_xor_ns (0 or more) and failed_die (-1 to dies - 1) need die_parity
 - FEMU bbssd: prog_pass2_ns must not be negative, prog_pass2_lag is 0 to 16 and needs it, and neither works with mp_program, mp_read, onfi_cache_read, gc_copyback, KV, FDP, the pSLC tier or a mapping other than page or dftl
 - femu: gc_copyback is not supported with %s
+
+## `gc_erase_order`
+
+- FEMU bbssd: gc_erase_order=off is not supported with cxl_ssd: the controller uses the FTL of the CXL medium, which keeps the order
+- gc_erase_order must match the controller that owns the shared namespaces
 
 ## `gc_frontier`
 
@@ -406,8 +428,17 @@ own description allows. A message keeps its format directives (`%s`,
 
 - vwc, intc, cqr and extended are single bits
 
+## `io_causes`
+
+- FEMU: the host has no memory for the io_causes owner table
+- io_causes is not supported with %s
+- io_causes is not supported with a femu-subsys (FDP), a CXL link or shared_ftl
+- io_causes needs femu_mode=1 and no namespace_modes
+- io_causes needs io_stages=on
+
 ## `io_stages`
 
+- io_causes needs io_stages=on
 - stage_ns needs io_stages=on
 - the femu device does not time I/O stages; set io_stages=on
 
@@ -553,6 +584,12 @@ own description allows. A message keeps its format directives (`%s`,
 ## `mdts`
 
 - femu: %s needs mdts 1 to %d
+- precon_fill_pct: a one-page Write on namespace %u has metadata or exceeds mdts
+
+## `mem_limit`
+
+- mem_limit is not available in %s mode
+- mem_limit is not available with cxl_ssd
 
 ## `meta`
 
@@ -570,6 +607,7 @@ own description allows. A message keeps its format directives (`%s`,
 - FEMU kvssd: gc_policy=%s is not supported; KV mode always reclaims the emptiest line
 - csd_pause: namespace %d runs a mode other than bbssd or CSD
 - der=cylon requires cylon-kernel-ack=on after reviewing the host dual-mode leaf lifetime fix
+- mem_limit is not available in %s mode
 - meta: namespace %d runs a mode without metadata support (block or no-SSD only)
 - mode '%s' is not one of ocssd, bbssd, nossd, zns, csd or kv
 - mode=%s and femu_mode=%u name different modes
@@ -579,9 +617,11 @@ own description allows. A message keeps its format directives (`%s`,
 - ocp needs bbssd or CSD namespaces; namespace %d is mode %u
 - ocssd is a controller mode: femu_mode and namespace_modes must both select it, or neither
 - persist_file '%s' does not match this device: the mode, the backend size (%
+- persist_load_only: no '%s', and '%s' is not on a local file system; make an empty '%s' with mode 0644
 - shared namespace mode and capabilities must match
 - shared_ftl needs every namespace in bbssd mode; namespace %d is not
 - test-storm is threads,pages,iters,mode,seed with at most one thread per vCPU
+- zns_slc_zones: zone %u holds no logical block in SLC mode
 
 ## `mp_program`
 
@@ -618,6 +658,7 @@ own description allows. A message keeps its format directives (`%s`,
 - FEMU bbssd: die_parity and rain_parity need two dies at least and mapping=page, and does not work with mp_program, mp_read, onfi_cache_read, gc_copyback, rber_ppb, KV, namespace_modes or FDP; parity_xor_ns (0 or more) and failed_die (-1 to dies - 1) need die_parity
 - die_slow requires bbssd or CSD with one namespace, and no ns_mgmt, namespace_modes, subsystem or cxl_ssd
 - die_stats requires bbssd, with no namespace_modes, subsystem or cxl_ssd
+- io_causes needs femu_mode=1 and no namespace_modes
 - kv_index=lsm and the kv_lsm_* knobs need a key-value namespace (femu_mode=5 or kvssd in namespace_modes)
 - kv_max_keys needs a key-value namespace (femu_mode=5 or kvssd in namespace_modes)
 - kv_pack=off needs a key-value namespace (femu_mode=5 or kvssd in namespace_modes)
@@ -625,6 +666,7 @@ own description allows. A message keeps its format directives (`%s`,
 - namespace_modes count must equal namespaces=%u
 - namespace_modes: unknown mode '%s'
 - ocssd is a controller mode: femu_mode and namespace_modes must both select it, or neither
+- zns_slc_zones needs a zoned namespace (femu_mode=3 or znssd in namespace_modes)
 
 ## `namespace_phls`
 
@@ -662,6 +704,7 @@ own description allows. A message keeps its format directives (`%s`,
 - femu: the pd_* program disturb properties need bbssd, CSD or KV namespaces; namespace %u is not one
 - femu: the pd_* properties are not supported with ns_mgmt or shared namespaces
 - femu: throttle works with bbssd or CSD namespaces only
+- gc_erase_order must match the controller that owns the shared namespaces
 - gc_frontier must match the controller that owns the shared namespaces
 - hmb_mb needs bbssd or CSD namespaces; namespace %d is not
 - kv_index=lsm and the kv_lsm_* knobs need a key-value namespace; shared namespaces are NoSSD or bbssd
@@ -857,6 +900,8 @@ own description allows. A message keeps its format directives (`%s`,
 
 - femu-save-data: '%s' is a device's pel_file
 - io_trace: '%s' is a persist_file, pel_file or io_trace of a device
+- pel_file '%s' ends in .lock, which names a lock file
+- pel_file '%s' is the file of a background femu-save-data
 - persist_file and pel_file name one file
 
 ## `perf_hints`
@@ -866,6 +911,7 @@ own description allows. A message keeps its format directives (`%s`,
 ## `persist_file`
 
 - FEMU: rrl is not supported with persist_file
+- femu-save-data: background=true cannot write this device's own persist_file '%s'
 - femu: rain_loss is not supported with persist_file
 - io_trace: '%s' is a persist_file, pel_file or io_trace of a device
 - persist_file '%s' cannot be read in full
@@ -885,7 +931,10 @@ own description allows. A message keeps its format directives (`%s`,
 - persist_file: '%s' ends in .lock, which names a lock file
 - persist_file: '%s' is a link to nothing
 - persist_ftl needs persist_file
+- persist_load_only needs an existing persist_file; '%s' does not exist
+- persist_load_only needs persist_file
 - power_limit is not supported with persist_file
+- precon_fill_pct: persist_file '%s' holds data but no FTL state
 
 ## `persist_ftl`
 
@@ -897,6 +946,13 @@ own description allows. A message keeps its format directives (`%s`,
 - persist_ftl: a fetched request left without reaching the FTL (a queue deleted or a reset under I/O, or a drain that timed out); nothing saved
 - persist_ftl: fetched requests stayed on the FTL queue; nothing saved
 - persist_ftl: namespace %u has an FTL larger than 4 GiB to save
+
+## `persist_load_only`
+
+- femu-save-data: '%s' is this device's persist_load_only checkpoint
+- persist_load_only needs an existing persist_file; '%s' does not exist
+- persist_load_only needs persist_file
+- persist_load_only: no '%s', and '%s' is not on a local file system; make an empty '%s' with mode 0644
 
 ## `pg_xfer_lat`
 
@@ -976,6 +1032,30 @@ own description allows. A message keeps its format directives (`%s`,
 - power_states needs 100 <= throttle_light_pct <= throttle_heavy_pct <= 1000
 - power_states works with bbssd or CSD namespaces only
 
+## `precon_fill_pct`
+
+- precon_fill_pct is not supported with %s
+- precon_fill_pct must be 0 to 100
+- precon_fill_pct: %u%% of namespace %u is less than one flash page
+- precon_fill_pct: a multi-plane batch is still open after a request
+- precon_fill_pct: a one-page Write on namespace %u has metadata or exceeds mdts
+- precon_fill_pct: namespace %u: the final Flush failed with status 0x%x
+- precon_fill_pct: namespace %u: the write of page %
+- precon_fill_pct: no namespace has a bbssd FTL
+- precon_fill_pct: persist_file '%s' holds data but no FTL state
+- precon_fill_pct: the LBAs of namespace %u do not tile its flash pages
+- precon_overwrite_pct and precon_pattern need precon_fill_pct
+
+## `precon_overwrite_pct`
+
+- precon_overwrite_pct and precon_pattern need precon_fill_pct
+- precon_overwrite_pct must be 0 to %u
+
+## `precon_pattern`
+
+- precon_overwrite_pct and precon_pattern need precon_fill_pct
+- precon_pattern must be rand or seq
+
 ## `prog_pass2_lag`
 
 - FEMU bbssd: prog_pass2_ns must not be negative, prog_pass2_lag is 0 to 16 and needs it, and neither works with mp_program, mp_read, onfi_cache_read, gc_copyback, KV, FDP, the pSLC tier or a mapping other than page or dftl
@@ -991,7 +1071,6 @@ own description allows. A message keeps its format directives (`%s`,
 
 ## `queues`
 
-- femu: %s needs queues x (entries + 1) of at most %d
 - multipoller_enabled must be 0 (one poller for all queues) or 1 (each poller owns poller_ratio queues)
 - queues must be in [1, %d]
 - the FTL queues did not drain in 10 s
@@ -1120,6 +1199,7 @@ own description allows. A message keeps its format directives (`%s`,
 
 ## `shared_ftl`
 
+- io_causes is not supported with a femu-subsys (FDP), a CXL link or shared_ftl
 - shared_ftl is not supported with %s
 - shared_ftl is not supported with a femu-subsys (FDP shares its FTL already)
 - shared_ftl needs every namespace in bbssd mode; namespace %d is not
@@ -1160,7 +1240,9 @@ own description allows. A message keeps its format directives (`%s`,
 
 - ana must be the same on every controller of a femu-subsys
 - femu-subsys with fdp=on takes a single controller
+- femu-subsys: memory limit: the FDP reclaim units and handles need %
 - fw_slots above 1%s does not work with a femu-subsys or a CXL device yet
+- io_causes is not supported with a femu-subsys (FDP), a CXL link or shared_ftl
 - lockdown does not work with a femu-subsys yet
 - ns_mgmt=on does not support subsys; use a standalone controller
 - ocp is not supported with a femu-subsys
@@ -1291,6 +1373,7 @@ own description allows. A message keeps its format directives (`%s`,
 - zns_flash_type %d has no built-in timing; set zns_pg_rd_lat, zns_pg_wr_lat and zns_blk_er_lat
 - zns_flash_type must be in [%d, %d]
 - zns_page_types needs zns_flash_type %d to %d; type %d has no page type table
+- zns_slc_zones needs zns_flash_type above 1: the blocks are SLC already
 
 ## `zns_frl_sec`
 
@@ -1348,6 +1431,14 @@ own description allows. A message keeps its format directives (`%s`,
 ## `zns_rzr_sec`
 
 - zns_rrl_sec needs zns_rzr_sec: the limit follows Reset Zone Recommended
+
+## `zns_slc_zones`
+
+- zns_slc_zones %u exceeds the %u sequential zones
+- zns_slc_zones needs a zoned namespace (femu_mode=3 or znssd in namespace_modes)
+- zns_slc_zones needs zns_flash_type above 1: the blocks are SLC already
+- zns_slc_zones: the SLC zone capacity of %
+- zns_slc_zones: zone %u holds no logical block in SLC mode
 
 ## `zns_zasl_bs`
 

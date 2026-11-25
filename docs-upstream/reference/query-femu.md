@@ -3,12 +3,12 @@ title: "QMP query-femu"
 description: "query-femu is a QMP command that reports the FTL state of a FEMU NVMe controller to the host. It needs no guest tools. The schema is in qapi/femu.json, and..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/reference/query-femu.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/query-femu.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/query-femu.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/reference/query-femu.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/query-femu.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/query-femu.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -92,20 +92,24 @@ A `bbssd` entry has these members:
 
 | Member | Content |
 | --- | --- |
-| `geometry` | `channels`, `luns-per-channel`, `planes-per-lun`, `blocks-per-plane`, `pages-per-block`, `page-size` (bytes) and `pages-per-line` |
-| `counters` | `host-write-pages`, `nand-write-pages`, `gc-write-pages`, `block-erases`, `pad-write-pages` (only after a pad), `map-write-pages` and `map-read-pages` (only with `mapping=dftl` and no FDP), `parity-write-pages` and `degraded-reads` (only with `die_parity` or `rain_parity`), `failed-dies`, `rebuild-lines-left`, `rebuild-pages`, `lost-pages` and `lost-blocks` (only with `rain_parity`), and `waf` |
+| `geometry` | `channels`, `luns-per-channel`, `planes-per-lun`, `blocks-per-plane`, `pages-per-block`, `page-size` (bytes), `pages-per-line`, and the totals `total-sectors`, `total-pages` and `total-blocks` |
+| `counters` | `host-write-pages`, `nand-write-pages`, `gc-write-pages`, `block-erases`, `pad-write-pages` (only after a pad), `map-write-pages` and `map-read-pages` (only with `mapping=dftl` and no FDP), `parity-write-pages` and `degraded-reads` (only with `die_parity` or `rain_parity`), `failed-dies`, `rebuild-lines-left`, `rebuild-pages`, `lost-pages` and `lost-blocks` (only with `rain_parity`), `gc-fw-pages` and `gc-fw-ns` (only with `fw_gc_page_ns` above 0, bbssd only), `idle-write-back-pages` (only with `buffer_size`; 0 while `buffer_low_pcent` is 0), and `waf` |
 | `media` | the NAND bus timing: see [Media timing](#media-timing) |
 | `line-counts` | lines that are `free`, `victim`, `full`, `retired` and `spare`, and the `total`; absent with FDP |
+| `precondition` | only on a namespace that `precon_fill_pct` filled at this realize: `fill-pages`, `overwrite-pages`, `nand-write-pages`, `gc-write-pages`, `map-write-pages`, `pad-write-pages`, `parity-write-pages`, `block-erases`, `waf` and `elapsed-ms` of that run; the `counters` start at zero after it. See [preconditioning](../design/ftl.md#preconditioning-at-realize-precon_fill_pct) |
 | `fdp` | with FDP only: see [FDP namespaces](#fdp-namespaces) |
 | `lines` | with `kind` `lines`: `id`, `state`, `vpc`, `ipc`, `erase-min` and `erase-max` of each line |
 | `offset`, `next-offset` | with `kind` `lines` or `reclaim-units`: the first record in the listing, and the offset of the next call; `next-offset` is absent after the last record |
 
 The page counters are the counters of [log page C0h](log-pages-and-counters.md#vendor-log-page-c0h)
 for one namespace. C0h adds them over the namespaces of the controller.
+C0h has no field for `idle-write-back-pages`. These pages are a part of
+`nand-write-pages`, so `waf` does not add them again.
 `waf` is (`nand-write-pages` + `gc-write-pages` + `map-write-pages` +
 `pad-write-pages` + `parity-write-pages`) / `host-write-pages` as a
 real number, and it is absent until the host writes a page. C0h reports the
-same value multiplied by 1000 as an integer.
+same value multiplied by 1000 as an integer. `nand-write-pages` counts host
+pages only. The copies of garbage collection are in `gc-write-pages` only.
 
 `block-erases` is the sum of the erase counts of all blocks. C0h does not
 report it. A line contains the same block index in every plane of every
@@ -208,15 +212,18 @@ blocks.
 | `zone-size`, `zone-capacity` | logical blocks per zone, and the writable part of a zone |
 | `max-open`, `max-active` | the zone resource limits; 0 means no limit |
 | `zone-counts` | zones that are `empty`, `implicitly-open`, `explicitly-open`, `closed`, `read-only`, `full` and `offline`, and the `total` |
+| `page-overruns` | NAND pages a write cache flush could not take, because no block of the zone had a free page. A partial flush (an eviction) pads its page, and a rewrite takes a new page, so these can use up a zone's blocks before the zone is full. The data of such a page reads back, but takes no NAND time. 0 for writes that fill each stripe |
 | `media` | the NAND bus timing: see [Media timing](#media-timing) |
-| `zones` | with `kind` `zones`: `index`, `type`, `state`, `start-lba`, `capacity`, `write-pointer` and `zrwa` of each zone |
+| `zones` | with `kind` `zones`: `index`, `type`, `state`, `start-lba`, `capacity`, `write-pointer`, `zrwa` and `slc` of each zone |
 | `offset`, `next-offset` | with `kind` `zones`: the first zone in `zones`, and the offset of the next call; `next-offset` is absent after the last zone |
 
 The `state` and `write-pointer` of a zone are the values Report Zones
 gives. `write-pointer` is absent where Report Zones has no valid write
 pointer: in a `conventional` zone, and in a `full`, `read-only` or
 `offline` zone. `type` is `sequential` or `conventional`. `zrwa` is true
-when the zone holds a zone random write area.
+when the zone holds a zone random write area. `slc` is true when the
+blocks of the zone run in SLC mode (`zns_slc_zones`). `zone-capacity` is
+the capacity of a native zone; `capacity` gives each zone its own.
 
 ### Media timing
 
@@ -380,7 +387,9 @@ namespace. It needs no enabled controller.
   "nsid": 1, "mode": "bbssd",
   "geometry": {"channels": 8, "luns-per-channel": 8, "planes-per-lun": 1,
                "blocks-per-plane": 256, "pages-per-block": 256,
-               "page-size": 4096, "pages-per-line": 16384},
+               "page-size": 4096, "pages-per-line": 16384,
+               "total-sectors": 33554432, "total-pages": 4194304,
+               "total-blocks": 16384},
   "counters": {"host-write-pages": 20480, "nand-write-pages": 20480,
                "gc-write-pages": 0, "block-erases": 0, "waf": 1.0},
   "media": {"staged-bus": false, "onfi-profile": false, "column-cycles": 0,
@@ -455,7 +464,9 @@ Each handle has one unit open:
   "nsid": 1, "mode": "bbssd",
   "geometry": {"channels": 2, "luns-per-channel": 2, "planes-per-lun": 1,
                "blocks-per-plane": 25, "pages-per-block": 4,
-               "page-size": 4096, "pages-per-line": 16},
+               "page-size": 4096, "pages-per-line": 16,
+               "total-sectors": 3200, "total-pages": 400,
+               "total-blocks": 100},
   "counters": {"host-write-pages": 0, "nand-write-pages": 0,
                "gc-write-pages": 0, "block-erases": 0},
   "media": {"staged-bus": false, "onfi-profile": false, "column-cycles": 0,
@@ -504,6 +515,7 @@ A zoned namespace with one zone written and one zone finished:
   "zone-counts": {"empty": 14, "implicitly-open": 1, "explicitly-open": 0,
                   "closed": 0, "read-only": 0, "full": 1, "offline": 0,
                   "total": 16},
+  "page-overruns": 0,
   "media": {"staged-bus": false, "onfi-profile": false, "column-cycles": 0,
             "row-cycles": 0, "page-transfer-ns": 0,
             "read-command-ns": 0, "program-command-ns": 0, "erase-command-ns": 0,
@@ -517,10 +529,10 @@ A zoned namespace with one zone written and one zone finished:
             "cache-select-ns": 0, "onfi-order": false,
             "page-register-hold": false, "status-per-plane": false},
   "zones": [{"index": 0, "type": "sequential", "state": "full",
-             "start-lba": 0, "capacity": 131072, "zrwa": false},
+             "start-lba": 0, "capacity": 131072, "zrwa": false, "slc": false},
             {"index": 1, "type": "sequential", "state": "implicitly-open",
              "start-lba": 131072, "capacity": 131072,
-             "write-pointer": 131080, "zrwa": false}],
+             "write-pointer": 131080, "zrwa": false, "slc": false}],
   "offset": 0, "next-offset": 2}]}}
 ```
 
@@ -638,19 +650,241 @@ each with its stages, bands and `returned-after-due`.
   the classes need not add up to them.
 - `reset` with `nsid` clears only that namespace's two classes; without
   `nsid` it clears only the controller's stages.
+
+### Wait causes: io_causes
+
+With `io_causes=on` (and `io_stages=on`), the reply also has `causes`.
+It tells what the slow Read and Write commands waited for on the media.
+Each LUN and plane of the media remembers which operation booked it
+last. A command that must wait for a LUN or plane adds that wait to the
+cause of the last booking.
+
+```
+ LUN 3:  [ GC program ............ ]
+ read:              ^ arrives        [ read ]
+                    |<-- wait gc -->|
+ the read command: gc = wait, on the path that sets its latency
+```
+
+| Cause | The wait came from |
+| --- | --- |
+| `erase` | an erase, of any origin |
+| `gc` | a read or program of garbage collection |
+| `host-program` | a program of host data |
+| `host-read` | a read of host data |
+| `other` | any other booking, such as parity or a second program pass |
+| `ecc` | the ECC time of a read, from its wear and age tiers |
+| `buffer` | a write-back of the write buffer that set the latency |
+| `map` | `mapping=dftl`: a translation page read, a wait behind translation page work, or the HMB access |
+| `retry` | `rber_ppb`: the decode retries and soft decode of a read, after its first read |
+| `none` | no part above 1000 ns |
+
+With `mapping=dftl`, a read on a CMT miss reads its translation page
+(TP) before the data. The waits of that TP read keep their owners. The rest of the
+translation time, the TP read itself included, is `map`:
+
+```
+ LUN:  [ TP 1 program ][ TP 0 read ][ data read ]
+ read:  ^ arrives
+        |<- map: wait->|<- map: TP->|  (data read: no wait)
+```
+
+- A read of a TP that is still in flight counts the wait for it as `map`.
+- With the HMB, the map part is the access time (`hmb_ns`) of each
+  translation.
+- A write runs its translation beside the program. The map part counts
+  only when it ends the page, or with `hot_cold_sep` (program after it).
+- Garbage collection moves TPs as TP work, so a wait behind a moved TP
+  is `map`, not `gc`.
+- The data read time is in no part, as for the page mapping.
+
+With `rber_ppb`, a read whose codewords fail to decode reads the page
+again, and may run a soft decode. All of that time is `retry`:
+
+```
+ read:  [ wait ][ first read ][ retry pass ][ soft senses ][ soft decode ]
+                              |<------------------ retry ---------------->|
+```
+
+- A read that fails (Unrecovered Read Error) is uncovered. A strict
+  read recovery level (`rrl`) fails a read also with `rber_timing_only`.
+- In a read of several pages, the page that ends last sets the cause, as
+  for other parts.
+
+- A command takes the waits of the page or step that sets its latency.
+  On a tie, the first one in command order wins.
+- The cause with the largest part wins the command. On a tie, the first
+  cause in the table wins. A part of 1000 ns or less is not a cause.
+- `causes.read`, `causes.write` and `causes.flush` have one entry per
+  total-time bucket.
+  Each entry has `uncovered` and a list of causes with `count` (the
+  commands that cause won) and `sum-ns` (all its waits in the bucket).
+- Errors (also a cancel), Write Zeroes and Copy are `uncovered`. Their media work still counts as an owner for later
+  commands.
+- A Flush waits only for the write buffer: its own write-back, or the
+  fence of earlier write-backs. While that fence is due, the Flush waits
+  for the end of all booked media work. All of that wait is `buffer`. A Flush with nothing to wait for has no cause.
+- With `nsid`, the `read` and `write` classes of the namespace also have
+  `causes`. A namespace has no flush class. `reset` clears the causes with the stages.
+
+`io_causes` needs a bbssd device (`femu_mode=1`) with the page, dftl,
+hybrid or fast mapping.
+
+With `mapping=hybrid` or `fast`, a write can merge log blocks before it
+completes. The whole merge time of that write is `gc`, also the erase of
+a switch merge. A later command that waits behind a merge op sees its
+owner as for line GC: `erase` for an erase, else `gc`.
+
+```
+ write N:   [ program ][ merge: copy, copy, erase ]   --> gc (whole merge)
+ read N+1:          waits behind the erase ...        --> erase
+```
+Realize fails for the options whose timing the rules do not follow:
+
+- `namespace_modes`, a `femu-subsys` (FDP), a CXL link, `shared_ftl`;
+- `rain_parity` and `die_parity`;
+- bus phases (bus latencies, ONFI, SCA) and the `tpl*bsy` times;
+- `pe_suspend`, `read_prio`, `mp_program`, `mp_read`, `onfi_cache_read`;
+- `durable_at_done`, `tier_mode`, and `iu_pages` above 1.
 - `nsid` must be 1 to 8 and name an attached namespace. `stage_ns` is
   refused with `ns_mgmt`, so an NSID names one namespace for the life of
   the controller.
 - With `shared_ftl`, the read class of one namespace shows how long its
   reads wait while another namespace writes and collects.
 
+## Host memory: query-femu-memory
+
+QMP command `query-femu-memory` returns the host memory a FEMU device
+holds, by owner and by category. It works in each mode, also before
+the guest enables the controller. `path` is optional when there is one
+device.
+
+```
+ allocation site --> charge(owner, category, bytes)   atomic add
+ free site       --> release(owner, category, bytes)  atomic sub
+ query-femu-memory --> read each owner's counters --> reply
+```
+
+Each owner appears once in `owners`, with an `id` that stays the same
+in the reply of each controller that uses it. Each entry of
+`namespaces` lists the ids of the owners that hold its memory. Add each
+id once to get the total of several devices.
+
+| Owner kind | `id` | Holds now |
+|---|---|---|
+| `controller` | device path | the data backend, when the device owns it; the OCSSD 1.2 OOB area; the CSD memory namespace (SLM) |
+| `subsystem` | `femu-subsys` path | the backend of shared namespaces; FDP reclaim units and handles |
+| `namespace` | owner path + `/ns<nsid>` | per-block bitmaps, metadata; KV value arena, key table, free-slot stack, LSM memtable, line byte counts; ZNS L2P, NAND tree, zones, write caches; OCSSD 1.2 translation and bad block tables; OCSSD 2.0 chunk state; FDP placement handles |
+| `ftl` | storage owner + `/ftl<n>` | bbssd, CSD and KV FTL: L2P, reverse map, NAND tree, lines, victim heap; FDP reclaim groups, units and handles; the DFTL cache and translation pages, hybrid and FAST tables (`mapping`); the read cache (`read_cache_mb`); tier arrays; durable slots (`durable_at_done`); the RAIN tables (`rain_parity`); die statistics (`die_stats`); the NAND bus lists and suspend state at start; the namespace slices of a shared FTL |
+
+Each owner has six categories: `backend`, `mapping`, `media`, `values`,
+`index`, `other`.
+
+A number is the bytes FEMU asked for, so a lazy allocation counts in
+full before the guest touches it. Compare it with the
+resident size of the QEMU process to see what the guest touched.
+
+### Lazy tables and locked memory
+
+The bbssd, KV and CXL FTLs map each table of 1 MiB or more on its
+own (`mmap(2)`, anonymous). A host page of such a table becomes resident
+at the first store. A QEMU that locks its memory changes this:
+
+```
+ QEMU option                    lazy FTL table at realize
+ -----------------------------  ---------------------------------------
+ none (default)                 resident only where the guest wrote
+ -overcommit mem-lock=on        resident in full, and locked
+ -overcommit mem-lock=on-fault  resident only where the guest wrote,
+                                locked after the first touch
+```
+
+- `mem-lock=on` calls `mlockall(MCL_CURRENT | MCL_FUTURE)`. With
+  `MCL_FUTURE`, Linux locks each later mapping, and a locked page is
+  resident in RAM (`mlockall(2)`).
+- `mem-lock=on-fault` adds `MCL_ONFAULT`. Linux locks a page at its
+  first fault and does not fill the map (`mlockall(2)`).
+- Use `mem-lock=on-fault` to keep the lazy tables with locked memory.
+- `MAP_NORESERVE` does not help. It only skips the swap reservation
+  (`mmap(2)`).
+- Under `mem-lock=on`, a table map can fail past `RLIMIT_MEMLOCK`
+  (`mlockall(2)`). Realize then names the table.
+- FEMU's own `mlock()` of the data backend covers only the backend range
+  (`mlock(2)`). It does not change the FTL tables.
+
+The counters and `mem_limit` count the full table bytes in each case. So
+they stay an upper bound, and with `mem-lock=on` they equal what is
+resident.
+
+- `backend-pinned` is true when `mlock()` took the whole backend.
+- The numbers exclude allocator overhead, GLib internal storage and
+  thread stacks.
+- A backend that a `femu-cxl-ssd` lends counts at that device, which
+  this command does not report.
+- Each number is exact while the device is idle. A reply taken under
+  I/O can mix numbers of different instants.
+
+```
+-> { "execute": "query-femu-memory" }
+<- { "return": { "path": "/machine/peripheral/femu0", "mode": "nossd",
+     "backend-pinned": false,
+     "owners": [
+       { "id": "/machine/peripheral/femu0", "kind": "controller",
+         "backend": 67108864, "mapping": 0, "media": 0, "values": 0,
+         "index": 0, "other": 0 },
+       { "id": "/machine/peripheral/femu0/ns1", "kind": "namespace",
+         "backend": 0, "mapping": 0, "media": 0, "values": 0,
+         "index": 0, "other": 32768 } ],
+     "namespaces": [ { "nsid": 1, "mode": "nossd", "attached": true,
+                       "owners": [ "/machine/peripheral/femu0",
+                                   "/machine/peripheral/femu0/ns1" ] } ] } }
+```
+
 ## femu-save-data
 
 `femu-save-data` writes a checkpoint of a bbssd or NoSSD device while it
 runs. The file has the `persist_file` format: the data, each namespace's
-slice and LBA format, and the deallocated and uncorrectable blocks. A
-later run loads it with `-device femu,...,persist_file=FILE`. The FTL state
-is not in the file.
+slice and LBA format, the deallocated and uncorrectable blocks, and the LBA
+status information. With `persist_ftl=on` the file holds the FTL state too.
+A later run loads it with `-device femu,...,persist_file=FILE`. With
+`persist_load_only=on` that run never saves the file, so many runs and
+devices can start from one checkpoint.
+
+A reader is a device with `persist_load_only=on`. A writer is a device
+that saves the file, or a `femu-save-data` to it.
+
+```text
+ reader realize
+   open FILE.lock (make it with mode 0644 if missing)
+     |-- opened ----------------------------> shared lock on FILE.lock
+     |-- missing, read-only directory, local file system
+     |                          ------------> shared lock on FILE, warning
+     |-- missing, read-only directory, network file system
+     |                          ------------> realize fails: make FILE.lock
+     `-- other error (no read permission) --> realize fails
+
+ writer realize or save
+   exclusive lock on FILE.lock
+     |-- held by a device -----------------> fails
+     `-- taken --> reader lock on FILE?
+                     |-- yes ------------------> fails
+                     |-- test fails (EACCES) --> fails
+                     `-- no -------------------> starts
+```
+
+- On a local file system, a checkpoint in a read-only directory needs no
+  lock file. The local types are ext2, ext3, ext4, xfs, btrfs, f2fs,
+  tmpfs, overlayfs, squashfs and iso9660 (`statfs(2)`).
+- A network file system can cache a missing FILE.lock, so a reader there
+  could miss a writer. Make an empty FILE.lock with mode 0644 first.
+- FEMU makes a lock file with mode 0644, so a second user can share it.
+- A lock file that the reader cannot read fails realize. Give it mode 0644.
+- A writer needs write access to the directory. It refuses to start while
+  a reader holds FILE.lock or FILE.
+- The lock is `flock(2)`. On NFS, Linux implements it with byte-range
+  locks (`flock(2)`, NOTES), so the NFS server must support locks.
+- The lock file is empty. FEMU does not remove it, because a removal lets
+  two later users lock two different files.
 
 ```text
  {"execute": "femu-save-data", "arguments": {"file": "/vm/femu-ckpt"}}
@@ -660,7 +894,8 @@ is not in the file.
 The write runs under QEMU's main lock, so the whole QEMU waits for it, not
 only this device. Commands queued but not yet run may or may not be in the
 file; a completed write is in it. The file must not be the `persist_file`
-of another device (its lock file keeps the two apart), a `pel_file`, a
-name that ends in `.lock`, or a link to nothing. A namespace formatted to
+of another device (its lock file keeps the two apart), a `pel_file`, an
+`io_trace`, a name that ends in `.lock`, or a link to nothing. A
+`persist_load_only` device cannot save its own checkpoint. A namespace formatted to
 another LBA format than `lba_index` cannot take a checkpoint, because a
 later run could not load it.

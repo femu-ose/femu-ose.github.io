@@ -3,12 +3,12 @@ title: "OCSSD: the Open-Channel extension"
 description: "This chapter describes how FEMU emulates an Open-Channel SSD (femu_mode=0). It covers the internals: the two protocol versions, their address formats, the..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/ocssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/ocssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/ocssd.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/ocssd.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/ocssd.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/ocssd.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -98,10 +98,10 @@ passes its `expire_time`. The
 completion step.
 
 Registration happens in `nvme_register_extensions()` in `hw/femu/femu.c`: with
-`femu_mode=0`, `lver=1` installs `nvme_register_ocssd12()` and `lver=2`
-installs `nvme_register_ocssd20()`. Each fills the controller's
-`FemuExtCtrlOps` table: `init`, `exit`, `io_cmd` and `admin_cmd`, plus
-`get_log` for 2.0.
+`femu_mode=0`, `lver=1` copies `femu_ocssd12_ext_ops` and `lver=2` copies
+`femu_ocssd20_ext_ops` into the controller. Each table has `init`, `exit`,
+`io_cmd` and `admin_cmd`, plus `get_log` for 2.0. For 2.0 the controller copy
+also gets its chunk state from `oc20_ctrl_state_new()`.
 
 ## Open-Channel 1.2
 
@@ -483,8 +483,8 @@ mode does report:
 
 ## Validation status
 
-- The qtest suite in `hw/femu/tests/qtest/femu-test.c`, run in CI, has
-  command-level cases for both versions. For 1.2: `oc12-opcodes`,
+- The qtest suite in `hw/femu/tests/qtest/`, most in `femu-test-ocssd.c`,
+  run in CI, has command-level cases for both versions. For 1.2: `oc12-opcodes`,
   `oc12-capabilities`, `oc12-small-sectors`, `oc12-ppa-timing`,
   `oc12-flash-type`, `oc12-page-count`, `oc12-transfer-cost` and the
   `oc12-channel-*` cases for channel time. For 2.0: `oc20-vector-io`,
@@ -538,13 +538,13 @@ Refusals at realize are listed in the
 
 | File | Contents |
 | --- | --- |
-| [`hw/femu/ocssd/oc12.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/ocssd/oc12.c), [`oc12.h`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/ocssd/oc12.h) | 1.2 commands, PPA format, sector metadata, bad block tables, init and exit |
-| [`hw/femu/ocssd/oc20.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/ocssd/oc20.c), [`oc20.h`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/ocssd/oc20.h) | 2.0 commands, chunk descriptors, write pointer rules, geometry, log page |
-| [`hw/femu/ocssd/oc-timing.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/ocssd/oc-timing.c), [`oc-timing.h`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/ocssd/oc-timing.h) | `flash_type` times (`set_latency()`), geometry bound check, 0xEE |
-| [`hw/femu/nand/nand-media.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/nand/nand-media.c) | chip and channel busy-until times for both versions |
-| [`hw/femu/nand/nand.h`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/nand/nand.h), [`nand.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/nand/nand.c) | per-cell-type latency tables and page-type tables |
-| [`hw/femu/femu.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/femu.c) | `nvme_register_extensions()`, realize-time checks |
-| [`hw/femu/nvme-io.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/nvme-io.c) | `nvme_io_cmd()` dispatch, completion queue |
+| [`hw/femu/ocssd/oc12.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/ocssd/oc12.c), [`oc12.h`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/ocssd/oc12.h) | 1.2 commands, PPA format, sector metadata, bad block tables, init and exit |
+| [`hw/femu/ocssd/oc20.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/ocssd/oc20.c), [`oc20.h`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/ocssd/oc20.h) | 2.0 commands, chunk descriptors, write pointer rules, geometry, log page |
+| [`hw/femu/ocssd/oc-timing.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/ocssd/oc-timing.c), [`oc-timing.h`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/ocssd/oc-timing.h) | `flash_type` times (`set_latency()`), geometry bound check, 0xEE |
+| [`hw/femu/nand/nand-media.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/nand/nand-media.c) | chip and channel busy-until times for both versions |
+| [`hw/femu/nand/nand.h`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/nand/nand.h), [`nand.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/nand/nand.c) | per-cell-type latency tables and page-type tables |
+| [`hw/femu/femu.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/femu.c) | `nvme_register_extensions()`, realize-time checks |
+| [`hw/femu/nvme-io.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/nvme-io.c) | `nvme_io_cmd()` dispatch, completion queue |
 
 ## Related pages
 

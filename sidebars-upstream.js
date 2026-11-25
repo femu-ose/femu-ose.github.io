@@ -35,6 +35,10 @@ const sidebars = {
         {
           "type": "doc",
           "id": "getting-started/quick-start"
+        },
+        {
+          "type": "doc",
+          "id": "getting-started/container"
         }
       ]
     },
@@ -285,6 +289,18 @@ const sidebars = {
         {
           "type": "doc",
           "id": "development/docs-maintenance"
+        },
+        {
+          "type": "doc",
+          "id": "development/extension-interface"
+        },
+        {
+          "type": "doc",
+          "id": "development/qemu-base"
+        },
+        {
+          "type": "doc",
+          "id": "development/release"
         }
       ]
     },
@@ -337,7 +353,75 @@ const sidebars = {
         },
         {
           "type": "doc",
+          "id": "guides/porting-old-forks"
+        },
+        {
+          "type": "doc",
+          "id": "guides/trace-replay"
+        },
+        {
+          "type": "doc",
           "id": "hiops"
+        },
+        {
+          "type": "doc",
+          "id": "labs/answers/index"
+        },
+        {
+          "type": "doc",
+          "id": "labs/answers/lab1-gc-and-waf-key"
+        },
+        {
+          "type": "doc",
+          "id": "labs/answers/lab2-hot-and-cold-key"
+        },
+        {
+          "type": "doc",
+          "id": "labs/answers/lab3-dftl-key"
+        },
+        {
+          "type": "doc",
+          "id": "labs/answers/lab4-fdp-key"
+        },
+        {
+          "type": "doc",
+          "id": "labs/index"
+        },
+        {
+          "type": "doc",
+          "id": "labs/lab1-gc-and-waf"
+        },
+        {
+          "type": "doc",
+          "id": "labs/lab2-hot-and-cold"
+        },
+        {
+          "type": "doc",
+          "id": "labs/lab3-dftl"
+        },
+        {
+          "type": "doc",
+          "id": "labs/lab4-fdp"
+        },
+        {
+          "type": "doc",
+          "id": "recipes/diskann"
+        },
+        {
+          "type": "doc",
+          "id": "recipes/dlio"
+        },
+        {
+          "type": "doc",
+          "id": "recipes/index"
+        },
+        {
+          "type": "doc",
+          "id": "recipes/kv-cache-offload"
+        },
+        {
+          "type": "doc",
+          "id": "recipes/rocksdb"
         },
         {
           "type": "doc",
@@ -346,6 +430,10 @@ const sidebars = {
         {
           "type": "doc",
           "id": "reference/query-femu"
+        },
+        {
+          "type": "doc",
+          "id": "reference/query-stats"
         }
       ]
     }

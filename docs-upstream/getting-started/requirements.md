@@ -3,12 +3,12 @@ title: "Requirements"
 description: "What the host and the guest need before you build and run FEMU. The quick start assumes everything on this page."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/getting-started/requirements.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/getting-started/requirements.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/getting-started/requirements.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/getting-started/requirements.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/getting-started/requirements.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/getting-started/requirements.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -72,8 +72,8 @@ The `run-*.sh` launchers run QEMU with `sudo`, so they work without the group.
 
 ### Memory
 
-The emulated SSD lives in host DRAM. Nothing is stored in a file, and nothing
-written to it survives a shutdown. Plan host memory as:
+The emulated SSD lives in host DRAM. Data survives a shutdown only in a
+`persist_file` or a `femu-save-data` checkpoint. Plan host memory as:
 
 ```
 host RAM needed = devsz_mb (the emulated SSD) + guest RAM (-m) + about 1 GiB for QEMU

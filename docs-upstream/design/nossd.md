@@ -3,12 +3,12 @@ title: "NoSSD: the mode without a media model"
 description: "This chapter describes NoSSD (femu_mode=2, the default): what it leaves out compared with the other modes, the path a command takes, and when to use it. To..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/nossd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/nossd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/nossd.md`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/docs/design/nossd.md) at FEMU `d8b29b1e0` (2026-11-16), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/nossd.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/nossd.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -74,7 +74,7 @@ collection or write amplification.
   not used by NoSSD namespaces:  FTL thread, struct ssd, NAND media model
 ```
 
-`nvme_register_nossd()` (`hw/femu/nossd/nop.c`) installs a handler table with
+`femu_nossd_ext_ops` (`hw/femu/nossd/nop.c`) is a handler table with
 three entries that do work: `init` and `init_ctrl_name`, which set the
 model and serial strings, and `io_cmd`, which sends Read and Write to the shared `nvme_rw()`
 and returns Invalid Opcode for anything else that reaches it. The optional
@@ -94,7 +94,8 @@ too small, since page faults would then add to the measured latency.
 Namespaces are slices of that buffer
 ([multi-namespace guide](../features/multi-namespace.md)).
 
-The data survives a guest reboot and is lost when QEMU exits.
+The data survives a guest reboot. It is lost when QEMU exits, unless
+`persist_file` keeps it.
 
 ## Completion path
 
@@ -177,7 +178,7 @@ A NoSSD device with four pollers, each owning two of eight queues:
 ## Validation status
 
 - NoSSD is the default mode, so most qtest cases in
-  `hw/femu/tests/qtest/femu-test.c` run on it through the default device
+  `hw/femu/tests/qtest/` run on it through the default device
   options. Cases named for it include `io-fuzz-nossd`, a fuzzer over I/O
   command fields, and the namespace management cases `ns-retire-nossd`,
   `ns-shared-remove-nossd` and `ns-shared-retire-nossd`. The poller cases
@@ -196,7 +197,7 @@ A NoSSD device with four pollers, each owning two of eight queues:
   allocation fails, QEMU aborts. If it succeeds but cannot be pinned, the
   pages are faulted in as they are used, and a host short of memory may run
   out then instead.
-- Data is not kept across QEMU restarts.
+- Data is kept across QEMU restarts only with `persist_file`.
 
 Refusal messages are listed in the
 [NoSSD guide](../modes/nossd.md#limits-and-refusals).
@@ -210,8 +211,8 @@ Refusal messages are listed in the
   command, or to `nvme_io_cmd()` in `hw/femu/nvme-io.c` when every block mode
   should get it.
 - **Starting point for a new mode.** `hw/femu/nossd/nop.c` is the smallest
-  complete mode. Copy it and register it in `nvme_register_extensions()` in
-  `hw/femu/femu.c`. Then add the new `femu_mode` value to the enum in
+  complete mode. Copy it, declare its table in `hw/femu/femu-ext-ops.h`, and
+  return the table from `femu_ext_ops_lookup()` in `hw/femu/femu.c`. Then add the new `femu_mode` value to the enum in
   `hw/femu/nvme.h`, raise the bound in the realize check
   (`nvme_check_constraints()`, which refuses values above the KV mode), teach
   `backend_rw()` in `hw/femu/backend/dram.c` the mode (it asserts on an
@@ -222,10 +223,10 @@ Refusal messages are listed in the
 
 | File | Contents |
 | --- | --- |
-| [`hw/femu/nossd/nop.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/nossd/nop.c) | the mode: handler table, Read and Write dispatch, model string |
-| [`hw/femu/nvme-io.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/nvme-io.c) | `nvme_process_sq_io()`, `nvme_io_cmd()`, `nvme_rw()`, `nvme_process_cq_cpl()`, `nvme_poller()` |
-| [`hw/femu/backend/dram.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/backend/dram.c) | the memory backend and `backend_rw()` |
-| [`hw/femu/femu.c`](https://github.com/MoatLab/FEMU/blob/d8b29b1e0c20abde2c0402053a2c4108d52c8fe4/hw/femu/femu.c) | mode registration, FTL thread decision |
+| [`hw/femu/nossd/nop.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/nossd/nop.c) | the mode: handler table, Read and Write dispatch, model string |
+| [`hw/femu/nvme-io.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/nvme-io.c) | `nvme_process_sq_io()`, `nvme_io_cmd()`, `nvme_rw()`, `nvme_process_cq_cpl()`, `nvme_poller()` |
+| [`hw/femu/backend/dram.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/backend/dram.c) | the memory backend and `backend_rw()` |
+| [`hw/femu/femu.c`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/femu.c) | mode registration, FTL thread decision |
 
 ## Related pages
 
