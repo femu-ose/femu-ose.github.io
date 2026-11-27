@@ -3,12 +3,12 @@ title: "Changelog"
 description: "User-visible changes to FEMU. Each entry names the commits it comes from; git show <hash> has the details."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/CHANGELOG.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/CHANGELOG.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/CHANGELOG.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/CHANGELOG.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/CHANGELOG.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/CHANGELOG.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -274,7 +274,19 @@ listed one by one.
 - I/O trace export (`io_trace=FILE`, off by default): one CSV line per completed I/O command, with its submit and completion times, range and status, in every mode.
 - `io_trace` gives a Zone Append the LBA where it landed, or its submitted SLBA when it fails. Before, an append line had no range.
 - `mode=NAME` (ocssd, bbssd, nossd, zns, csd, kv) sets the emulated SSD type by name; `femu_mode` keeps taking the number.
-- Read Recovery Levels (`rrl`, off by default, with `rber_ppb`): Feature 12h sets level 4, 9 or 15 (Fast Fail), which bound the retry and soft decode of host reads; a read the level leaves uncorrected fails.
+- Read Recovery Levels (`rrl`, off by default): Feature 12h sets level 4, 9 or 15 (Fast Fail). With `rber_ppb`, the level bounds the retry and soft decode of host reads, and a read it leaves uncorrected fails. Without `rber_ppb`, Feature 12h takes each level but changes no read. A femu-subsys takes one `rrl` controller only.
+- `plm=on` (with `rrl` and a femu-subsys) adds NVM Sets, the first step of Predictable Latency Mode: one set in Endurance Group 1, listed by Identify CNS 04h. Feature 12h then takes NVMSETID 1 only. See [NVM Sets](design/nvme-frontend.md#nvm-sets-plm).
+- `plm=on` adds Predictable Latency Mode Config (Feature 13h), Window (14h) and logs 0Ah and 0Bh. The host selects each window; log reads never pause the data plane. `plm_dtwin_ms`, `plm_dtwin_reads`, `plm_ndwin_ms` and `plm_ndwin_min_ms` set the limits that log 0Ah reports.
+- `plm=on`: in a Deterministic Window the bbssd FTL holds background work, and forced GC still runs. The held work is background and idle GC, idle write-back, read reclaim, wear levelling, RAIN rebuild and the aged-line pad. In a Non-Deterministic Window a preparation GC collects up to `plm_ndwin_lines` free lines and stops when a step frees none.
+- `plm=on`: a Deterministic Window ends on its own (MVEAT) when its reads pass `plm_dtwin_reads`, its writes pass `plm_dtwin_writes` (new; by default the room of a full NDWIN), or `plm_dtwin_ms` passes. The FTL thread counts reads in 4 KiB and writes in OWS units, and the log 0Ah estimates never rise in the window.
+- `plm=on`: a forced GC pass in a Deterministic Window is a Deterministic Excursion (DEAT). The set moves to the Non-Deterministic Window first, with ETYP DEAT, and the pass then runs, so a full device never blocks a write.
+- `plm=on`: the DTWIN warnings (DTRT, DTWT and DTTT of Feature 13h) fire once per window with their ENEV bit, and a new log 0Bh entry raises the Predictable Latency Event Aggregate Log Change notice when AEC bit 12 is set. Identify Controller now sets CTRATT bit 5 (PLM) and OAES bit 12.
+- `plm=on`: Format NVM and Sanitize move the set to the Non-Deterministic Window before their drain, with no event. A forced GC in the drain of a cache disable (Set Features 06h) ends a Deterministic Window with DEAT, as the host caused it.
+- `plm=on`: a Set Features 14h DTWIN completes once `plm_ndwin_min_ms` has passed in the Non-Deterministic Window and the media work booked at its arrival has ended. Other admin commands still run meanwhile. A reset or unplug drops the held command, and an Abort ends it with Command Abort Requested. A second 14h, Set 13h, Format or Sanitize ends it first with an error.
+- `plm=on`: a new guide, [Predictable Latency Mode](features/plm.md), shows how to turn PLM on and drive it with nvme-cli. `plm-guest.py` runs the guest check and the read tail experiment; `plm-verdict.py` judges their output.
+- `plm=on`: log C0h records the GC of the last Non-Deterministic Window at bytes 352 to 495. The record gives the window length, and the free lines, victim lines and booked media work at its start. It also gives the copies, erases, victims by kind and the LUN time that GC booked. With plm=off the bytes stay zero.
+- `plm=on`: GC in a Non-Deterministic Window is paced (`plm_ndwin_gc_us`, default 1000 us), also at `gc_thres_lines` and below. A GC copy starts only while its LUNs end their work within that time. A held Set Features 14h DTWIN waits for the later of the `plm_ndwin_min_ms` end and this GC reaching `plm_ndwin_lines` or a stall. The wait ends at most 30 seconds after the Set 14h. Only GC moves the hold end, also GC that waits behind host work on a die. `plm_ndwin_gc_us=0` keeps the burst preparation and the old hold.
+- `plm-guest.py tail` counts the held Set 14h as NDWIN time and runs fio until the last cycle ends. It prints the GC record of each NDWIN. `plm-verdict.py tail` adds two NDWIN rules: reads wait over 10 ms in at most 5 % of the NDWIN time, and the NDWIN p99.9 is at most 20 ms.
 - `persist_ftl` (off by default): `persist_file` also keeps the bbssd FTL state of a page-mapped drive (mapping, page and block state, lines, write pointer, counters), so a restarted drive continues aged. A load checks every record first; other FTL properties fail realize.
 - OCP Event Injection (Feature C0h, `ocp=on`): event 0016h takes die `inject_die` offline at runtime. With die parity, reads of the die take its stripe, and log C0h counts them as XOR recoveries; without it, they fail with Unrecovered Read Error.
 - Inline encryption engine (`crypto_mbps`, off by default): the data every command reads or programs passes one engine of that throughput, which caps the bandwidth of a self-encrypting drive.

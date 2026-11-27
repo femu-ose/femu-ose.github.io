@@ -3,12 +3,12 @@ title: "Testing"
 description: "FEMU has five kinds of tests. The first four run without a guest and run in CI; the last runs inside a booted guest."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/guides/testing.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/guides/testing.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/testing.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/guides/testing.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/testing.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/guides/testing.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -626,4 +626,4 @@ starts it, enables each controller, and writes and reads one block. See
 
 - [Debugging](debugging.md)
 - [Scripts reference](../reference/scripts.md)
-- [CONTRIBUTING.md](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/CONTRIBUTING.md)
+- [CONTRIBUTING.md](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/CONTRIBUTING.md)

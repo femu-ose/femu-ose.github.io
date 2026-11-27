@@ -3,12 +3,12 @@ title: "Supported combinations"
 description: "Each section is a device property and the refusals that name it: the messages realize, or a runtime setter, gives for a combination FEMU does not support. A..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/combinations.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/reference/combinations.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/combinations.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/reference/combinations.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/combinations.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/reference/combinations.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -647,6 +647,7 @@ own description allows. A message keeps its format directives (`%s`,
 - %s is at most 60000 ms
 - a time in ms
 - a window is &lt;ms&gt;+&lt;window&gt;~&lt;seed&gt;, window > 0
+- x-plm-hold-cap takes 1 or more ms with plm=on
 
 ## `multipoller_enabled`
 
@@ -977,6 +978,28 @@ own description allows. A message keeps its format directives (`%s`,
 - plane_reads needs the plain channel model: no ONFI profile, onfi_cache_read, bus phases, pe_suspend or read_prio
 - plane_reads works with bbssd, CSD or KV namespaces only (KV keeps the LUN rule)
 
+## `plm`
+
+- femu: %s needs plm=on
+- femu: plm is not supported with %s
+- femu: plm needs %s
+- x-plm-after-copy takes ETYP bits 0 to 2, 14 and 15 with plm=on
+- x-plm-dtwwt takes 1 or more with plm=on
+- x-plm-event takes ETYP bits 0 to 2, 14 and 15 with plm=on
+- x-plm-ftl needs plm=on
+- x-plm-gc-us takes 0 to 1000000 with plm=on and no held Set 14h
+- x-plm-hold-cap takes 1 or more ms with plm=on
+- x-plm-lines takes 1 to the line count with plm=on
+- x-plm-pace needs plm=on
+
+## `plm_dtwin_writes`
+
+- femu: plm_dtwin_writes must be 0 to %
+
+## `plm_ndwin_lines`
+
+- femu: plm_ndwin_lines must be %d to %d
+
 ## `plp`
 
 - ocp_profile DP-CFG-6 A needs plp=on
@@ -1106,7 +1129,6 @@ own description allows. A message keeps its format directives (`%s`,
 - FEMU %s: rber_ppb is not supported with %s
 - FEMU bbssd: die_parity and rain_parity need two dies at least and mapping=page, and does not work with mp_program, mp_read, onfi_cache_read, gc_copyback, rber_ppb, KV, namespace_modes or FDP; parity_xor_ns (0 or more) and failed_die (-1 to dies - 1) need die_parity
 - FEMU: rber_ppb is not supported with %s
-- FEMU: rrl needs rber_ppb
 - femu: rber_timing_only needs rber_ppb
 - x-rber-u requires rber_ppb
 
@@ -1151,9 +1173,9 @@ own description allows. A message keeps its format directives (`%s`,
 
 ## `rrl`
 
-- FEMU: rrl is not supported with a subsystem
+- FEMU: rrl is not supported with %s
 - FEMU: rrl is not supported with persist_file
-- FEMU: rrl needs rber_ppb
+- a subsystem with rrl takes a single controller
 
 ## `sanitize_ms`
 

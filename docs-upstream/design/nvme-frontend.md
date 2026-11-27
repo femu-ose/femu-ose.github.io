@@ -3,12 +3,12 @@ title: "NVMe frontend"
 description: "The NVMe frontend is the part of -device femu that a guest driver talks to: the PCI function, the controller registers, the admin and I/O queues, the poller..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/nvme-frontend.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/design/nvme-frontend.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/nvme-frontend.md`](https://github.com/MoatLab/FEMU/blob/eef4fb15b5d685b3a169b311e45563dec5893d3a/hw/femu/docs/design/nvme-frontend.md) at FEMU `eef4fb15b` (2026-11-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/nvme-frontend.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/design/nvme-frontend.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -749,6 +749,7 @@ Namespace Management.
 | Device Self-test | 06h | tests complete at once |
 | Telemetry Host / Controller | 07h, 08h | 07h: header plus the C0h counters captured by the last Create; 08h: the counters captured when a SMART warning, the temperature condition or thermal protection begins, kept until a read without RAE (header only with `ocp=on`) |
 | Endurance Group | 09h | with `femu-subsys`; Identify reports the group (CTRATT bit 4, ENDGIDMAX, ENDGID, and the Endurance Group List, CNS 19h) with it |
+| Predictable Latency Per NVM Set, Event Aggregate | 0Ah, 0Bh | with `plm=on`; see [NVM Sets](#nvm-sets-plm) |
 | Asymmetric Namespace Access | 0Ch | with `ana=on`: one group per namespace; the state comes from the runtime property `ana-state`; RGO leaves out the namespace lists |
 | Persistent Event | 0Dh | kept in `pel_file` if set |
 | OCP Hardware Component | C6h | with `ocp=on`: the emulated controller, NAND, DRAM, PMIC and board, then the serial number, the country of origin (not available), the hardware revision and the born-on date, the day the device was realized |
@@ -782,7 +783,9 @@ State Transition, 0Ch), LBA Range Type (03h), Temperature Threshold (04h), Error
 Recovery (05h), Volatile Write Cache (06h, only with `vwc=1`), Number of
 Queues (07h), Interrupt Coalescing (08h), Interrupt Vector Configuration
 (09h), Write Atomicity (0Ah), Asynchronous Event Configuration (0Bh),
-Timestamp (0Eh), Read Recovery Level (12h, only with `rrl=on`), LBA
+Timestamp (0Eh), Read Recovery Level (12h, only with `rrl=on`; see
+[NVM Sets](#nvm-sets-plm) for its NVMSETID), Predictable Latency Mode
+Config and Window (13h, 14h, only with `plm=on`), LBA
 Status Information Attributes (15h, NVM and ZNS), Host Behavior Support
 (16h), Command Set Profile (19h), FDP (1Dh, 1Eh, only with FDP on), Key
 Value Configuration (20h, only with a KV namespace) and Software Progress
@@ -1114,6 +1117,387 @@ the blocks sees a state between the two.
   `fused-cw-life` holds the FTL thread and checks Sanitize, Format and SQ
   deletion.
 
+### NVM Sets (`plm`)
+
+Predictable Latency Mode (Base 2.3, 8.1.20) works per NVM Set. A set
+belongs to one Endurance Group, and FEMU reports a group only with a
+femu-subsys. With `plm=on`, the controller has one NVM Set, NVMSETID 1,
+in Endurance Group 1. The set holds the one namespace and its bbssd FTL.
+
+```text
+ femu-subsys
+   controller (rrl=on, plm=on)
+     namespace 1 --> NVM Set 1 --> Endurance Group 1
+
+ Identify Controller   CTRATT bit 2 (NSETS), NSETIDMAX 1
+ Identify Namespace    NVMSETID 1: CNS 00h bytes 101:100, CNS 08h 11:10
+ Identify CNS 04h      NVM Set List: NUMENT 1 for a start of 0 or 1, else 0
+ Feature 12h           NVM Set scope (log 12h bit 22); CDW11 NVMSETID 1 only
+```
+
+The one entry of CNS 04h (Figure 334) has these fields:
+
+| Field | Value |
+| --- | --- |
+| NSETID, ENDGID | 1, 1 |
+| R4KRT | one NAND page read plus the channel time of 4 KiB, in 100 ns |
+| OWS | NOWS + 1 blocks in bytes with `perf_hints=on`; 0 (not specified) when the namespace has no NOWS hint |
+| TNVMSC | the capacity of the namespace, as TNVMCAP |
+| UNVMSC | 0: there is no Namespace Management |
+
+Get and Set Features 12h take NSID 0 only. With `plm=on`, an NVMSETID
+other than 1 fails with Invalid Field in Command. NVMSETID 0h is reserved
+(3.2.2). Without NVM Sets, Feature 12h ignores NVMSETID, as before.
+Create I/O Submission Queue ignores its NVMSETID: FEMU has no SQ
+Associations.
+
+The `plm` property needs `rrl=on`, because PLM needs Read Recovery
+Levels. It also needs a femu-subsys, exactly one namespace and page
+mapping. Realize refuses the configurations below. The rrl rule of a
+subsystem applies too: the subsystem takes this one controller.
+
+```text
+ refused with plm=on   femu_mode other than bbssd, namespace_modes, ns_mgmt,
+                       shared namespaces, FDP, ocp, gc_pace, streams,
+                       tier_mode, cxl_ssd, power_loss, persist_file
+ needed with plm=on    rrl=on, a femu-subsys, namespaces=1, mapping=page
+```
+
+#### The windows: features 13h and 14h, logs 0Ah and 0Bh
+
+The host enables Predictable Latency Mode with Feature 13h and then
+selects the window with Feature 14h. A Deterministic Window (DTWIN) also
+ends on its own when it passes a limit (MVEAT), or when a forced GC
+pass is due (DEAT). Identify Controller sets CTRATT bit 5 (PLM) and OAES
+bit 12 (PLEAN), and a new log 0Bh entry raises the notice.
+
+```text
+ DISABLED (PLMW 000b) --Set 13h LPE=1--> NDWIN (PLMW 010b)
+ NDWIN --Set 14h WSEL 001b, held to its deadline--> DTWIN (PLMW 001b)
+ DTWIN --Set 14h WSEL 010b, or Set 13h LPE=1--> NDWIN
+ DTWIN --a limit passed (MVEAT), or a forced GC pass (DEAT)--> NDWIN
+ DTWIN --Format NVM or Sanitize, no event--> NDWIN
+ NDWIN, DTWIN --Set 13h LPE=0, or a reset--> DISABLED
+```
+
+Format NVM and Sanitize move the set to NDWIN before their drain, with
+no ETYP bit, no log 0Bh entry and no AEN: the host asked for the media
+work. A background Sanitize does this again when it ends, since the host
+may select DTWIN while it runs. Today `sanitize_ms` refuses a femu-subsys,
+which plm needs, so that second step finds NDWIN.
+
+The Format and Sanitize drains run only with `power_loss`, which plm
+refuses. Without it, the buffered pages are dropped with no GC. A Format
+that fails after its start stays in NDWIN: the window moved before any
+media work, and the host selects DTWIN again.
+
+| Command | Rule |
+| --- | --- |
+| Set 13h | CDW11 is NVMSETID 1, CDW12 bit 0 is LPE; the 512-byte data holds ENEV, DTRT, DTWT and DTTT (Figure 423). ENEV bits 13:3, bytes 31:2 and bytes 511:56 must be 0. LPE=1 enters NDWIN, also from DTWIN; LPE=0 disables PLM and keeps the thresholds |
+| Get 13h | Dword 0 is LPE, the data the 512-byte structure; Select 1 and 2 give LPE 0 and zeros |
+| Set 14h | needs LPE=1; WSEL 001b DTWIN or 010b NDWIN. NDWIN takes effect at once. DTWIN from NDWIN completes at its deadline (below). DTWIN while in DTWIN keeps the window and its start time |
+| Get 14h | needs LPE=1; Dword 0 is the window; Select 1 and 2 give NDWIN |
+| both | NSID 0 only, CDW11 bits 31:16 reserved, SV=1 is Feature Identifier Not Saveable; log 12h gives NVM Set scope (bit 22). A reset returns both to their defaults (Figure 403); the level of 12h stays |
+
+Log 0Ah takes NVMSETID 1 in LSI (CDW11 bits 31:16) and has 512 bytes; an
+offset of 512 or more fails with Invalid Field. It reports PLMW, ETYP, the
+limits and the estimates:
+
+| Field | Bytes | Value |
+| --- | --- | --- |
+| DTWRT, DTWTM | 39:32, 55:48 | `plm_dtwin_reads`, `plm_dtwin_ms` |
+| NTWTMH, NTWTML | 63:56, 71:64 | `plm_ndwin_ms`, `plm_ndwin_min_ms` |
+| DTWWT | 47:40 | `plm_dtwin_writes`; by default the room of a full NDWIN, in OWS units (a flash page without NOWS): free lines at `plm_ndwin_lines`, less the high mark |
+| DTWRE, DTWWE, DTWTE | 151:128 | 0 while disabled. In NDWIN: DTWRT, min(DTWWT, room), DTWTM (after a DEAT, the time the DTWIN had left). In DTWIN: DTWRT, min(DTWWT, the low point of room since the entry), DTWTM less the time in DTWIN |
+
+The room is the writes that fit before forced collection: free lines above
+the high mark, plus the free pages of the open line, less the pages the
+write buffer holds. Log 0Bh has NUMENT and one entry for set 1 while an
+enabled event is pending; bytes past its 10 bytes read as zeros, at any
+offset. The rules of the events are those of Figures 223 to 225:
+
+- MVEAT and DEAT always set their ETYP bit; a warning bit needs its ENEV bit.
+- A warning fires once per DTWIN, when its estimate falls below its threshold: DTRW for DTWRE below DTRT, DTWW for DTWWE below DTWT, DTTW for DTWTE below DTTT.
+- An event whose ENEV bit is set adds the log 0Bh entry.
+- A new entry raises an AEN (Notice, information 04h, log 0Bh) when AEC bit 12 is set.
+- A read of log 0Ah without RAE that returns ETYP (bytes 3:2) clears the ETYP bits and the entry it reported.
+- A read of log 0Bh without RAE ends its Notice; the entry stays.
+
+```text
+ FTL thread: limit, excursion or warning
+   |
+   v
+ ETYP bits (+ entry if ENEV) --> entry new and AEC bit 12? --yes--> AEN queue
+                                                                     |
+ main loop: aer_bh posts the AEN; the Notice type is masked  <-------+
+            Get Log 0Bh, no RAE --> mask cleared, a queued notice dropped
+            Get Log 0Ah, no RAE --> ETYP and entry cleared
+```
+
+The FTL thread may add an entry while a log 0Bh read runs, after the
+read copied the data and before it drops the queued notice. The read
+then sends the notice again, so the host learns of the entry.
+
+The time warning, like the time limit, needs no request: the idle FTL
+thread checks both.
+
+A log read never pauses the data plane. The FTL thread publishes its free
+lines, the free pages of the open line and the buffer count under a
+seqlock after each request and each idle collection or write-back step.
+The window, the start time and the event word
+are atomics. Only Set 13h, Set 14h and a reset pause the data plane.
+
+```text
+ Set 13h, 14h, reset --> pause --> window, start time, snapshot --> resume
+ FTL request or idle step -------> snapshot (seqlock write)
+ Get Log 0Ah, 0Bh ---------------> seqlock read + atomic reads, no pause
+```
+
+#### The held Set 14h
+
+A Set 14h DTWIN from NDWIN completes at a deadline (design 5.2). With
+`plm_ndwin_gc_us=0`, the deadline is the later of two times. One is
+`plm_ndwin_min_ms` (NTWTML) after the NDWIN entry. The other is the end
+of the media work booked when the command came. Host I/O after the command does not move it.
+So the DTWIN starts with no GC work still on the dies.
+
+```text
+ Set 14h DTWIN --> deadline = MAX(NDWIN entry + NTWTML, media end now)
+                     |past        |future
+                     v            v
+                   DTWIN, CQE   NO_COMPLETE: cid, sqid, cqid kept; timer
+                                NDWIN stays; the FTL starts no background work
+                                timer at the deadline, CQ has room --> CQE, DTWIN
+```
+
+With paced GC (`plm_ndwin_gc_us` above 0) the hold has no fixed end.
+Paced GC goes on in the hold. The timer looks at the FTL once per
+millisecond. The main loop reads only values that the FTL thread publishes, with no
+pause:
+
+```
+ now >= Set 14h arrival + 30 s (hold_cap_ms) -----------> end (cap)
+ now < NDWIN entry + NTWTML ----------------------------> wait
+ plm_stalled -------------------------------------------> end (stall)
+ plm_ready (free >= target, no paced victim) and
+   plm_gc_end <= now -----------------------------------> end (done)
+ else --------------------------------------------------> wait 1 ms
+ end: latched; a later host write cannot undo it
+ timer: MIN(MAX(now + 1 ms, NTWTML end), cap)
+```
+
+The cap counts from the Set 14h, so it can end the hold before NTWTML
+ends. NTWTML stays a separate rule for the other ends.
+
+Only GC bookings set `plm_gc_end` (`ssd_plm_gc_time()`). A host booking
+does not end or extend the hold by itself. A GC booking that waits
+behind host work on its LUN ends later, and so extends the hold, up to
+the cap. `femu_plm_snap()` publishes `plm_ready` with release order
+after the GC bookings of the same step.
+
+```
+ state   plm_hold   plm_prep
+ NDWIN   0          1
+ hold    1          1 with paced GC, 0 with plm_ndwin_gc_us=0
+ DTWIN   1          0
+```
+
+Unlike a held cache disable, the hold does not stop the admin queue: an
+AER, a Get Features or a log read still runs. While a 14h is held, the
+admin queue fetches a command only with room for two completions. So a
+command that ends the hold posts the held CQE first:
+
+| Event while held | The held Set 14h | The new command |
+| --- | --- | --- |
+| CC.EN 1 to 0, shutdown, reset, unplug | timer stops; no CQE, the queues are gone | n/a |
+| Abort, SQID 0, the held CID | CQE Command Abort Requested (07h) | Dword 0 bit 0 clear |
+| Cancel | none: Cancel names only commands of its own I/O queue | as usual |
+| a second Set 14h | CQE Command Sequence Error (0Ch) | runs as usual |
+| Set 13h LPE=0 | CQE Invalid Field in Command | runs as usual |
+| Set 13h LPE=1 | CQE Command Sequence Error | runs: a new NDWIN |
+| Format NVM, Sanitize | CQE Command Sequence Error | runs as usual |
+
+After a drop, the FTL works as the window says again.
+
+A size-2 admin CQ holds one CQE, so it never has room for two. There the
+rule is off, so an Abort still ends the hold:
+
+```text
+ admin CQ size > 2: fetch while held only with 2 free slots
+                    --> held CQE, then the command's CQE
+ admin CQ size 2:   fetch as usual
+   Abort, Format, Sanitize --> the command's CQE; the timer posts the
+                               held CQE once the host frees the slot
+   Set 13h, Set 14h        --> 0Ch for the new command; the hold stays,
+                               so the host may send it again
+```
+
+#### The DTWIN limits
+
+The FTL thread counts the reads and writes of each DTWIN from its entry.
+Reads count in 4 KiB units: Read, Compare, Verify and the source of a
+Copy. Writes count in OWS units: Write, Write Zeroes and the target of a
+Copy. The bytes add up over the DTWIN and round up to units once, so a
+16 KiB read is four reads, and sixteen 4 KiB writes with a 64 KiB OWS
+are one write. Write Zeroes counts also with DEAC, as its blocks change.
+A failed command, DSM Deallocate and Flush count nothing:
+
+```text
+ command done, status success? --no--> no count
+        |yes
+        v
+ rd_bytes += read bytes, wr_bytes += write bytes
+ reads  = ceil(rd_bytes / 4 KiB)
+ writes = ceil(wr_bytes / OWS)
+```
+
+Format and Sanitize publish the log 0Ah snapshot at once, so NDWIN
+shows the new room before the next FTL step.
+
+At the end of each request, and in the idle pass, the FTL thread checks
+the limits. It leaves DTWIN on its own, with ETYP MVEAT (8.1.20.1):
+
+```text
+ request --> count reads, writes --> reads > DTWRT?  --+
+ idle pass (no request) ----------> writes > DTWWT? --+--yes--> NDWIN, ETYP MVEAT
+                                    time >= DTWTM?  --+
+```
+
+The request that passes a limit completes as usual; the exit follows it.
+A second Set 14h DTWIN in DTWIN keeps the amounts, so a host cannot renew
+the budget without an NDWIN. The estimates of log 0Ah never rise in a
+DTWIN: DTWWE keeps the low point of the room, so a deallocate of a
+buffered page does not raise it.
+
+#### Work in each window
+
+In DTWIN the FTL thread does the work that host commands need, and holds
+the rest. A held item keeps its state, for example a queued read
+reclaim line or the wear levelling credit, and runs in the next NDWIN.
+
+| Work | DTWIN | NDWIN |
+| --- | --- | --- |
+| host commands, Flush, destage of a full write buffer | run | run |
+| forced GC at the high mark (`gc_thres_pcent_high`) | exit to NDWIN (DEAT), then run | run |
+| background GC at `gc_thres_lines`, idle GC and `maint_idle` | hold | run |
+| idle write-back (`buffer_low_pcent`) | hold | run |
+| read reclaim, retention refresh, wear levelling | hold | run |
+| RAIN rebuild, pad and close of aged open lines | hold | run |
+| paced GC, or with `plm_ndwin_gc_us=0` the preparation GC, up to `plm_ndwin_lines` | hold | run |
+
+A forced GC pass in DTWIN is a Deterministic Excursion (DEAT). The
+check sits in `do_gc_pass()` for a forced pass, after the victim choice,
+so a pass with no victim does no work and ends no DTWIN. Each forced GC
+site reaches it: the write path, a buffer
+destage, `ssd_gc_until_clear()` and a cache disable. The set leaves
+DTWIN first, and the pass then collects as before, so a full device
+never blocks a write:
+
+```text
+ write --> should_gc_high? --no--> program pages
+              |yes
+              v
+           do_gc(ssd, true) --> do_gc_pass(force) --> victim? --no--> return
+                                                        |yes
+                                                        +-- DTWIN? --yes--> NDWIN, ETYP DEAT
+                                                        v
+                                                     reclaim --> program pages
+```
+
+DEAT sets its ETYP bit also with ENEV clear; the log 0Bh entry needs
+ENEV bit 15 (DTE). A cache disable (Set Features 06h, WCE 0) drains the
+write buffer on the main loop with the FTL thread paused. The host
+caused that drain, so a forced GC pass in it is a DEAT with its event;
+a drain that forces no GC keeps the DTWIN.
+
+```text
+ Set 06h WCE 0 --> pause --> drain the buffer --> free lines at the high mark?
+                                                   |yes                |no
+                                                   v                   v
+                                     do_gc_pass(force): DEAT       still DTWIN
+```
+
+A failed die (`x-rain-fail`) is a DEAT too: the
+failure closes the open lines and starts a rebuild. Read-only media
+alone is no excursion, since no GC can run there. After a DEAT, DTWTE
+in NDWIN keeps the time the aborted DTWIN had left, so the host can line
+the set up with other sets again (8.1.20.1).
+
+With `plm_ndwin_gc_us` above 0, paced GC (`ssd_plm_pace_step()`) takes
+the place of background GC, idle GC and the preparation in NDWIN and in
+the hold. It runs while fewer free lines than the target are left, or
+while `should_gc()` is true, so no band of free lines runs no GC. Idle
+collection waits, but the other `maint_idle` work runs. It reuses the victim slot of `gc_pace` (`pace_line`), which
+`plm` refuses, so the two never share it. A forced pass finishes that
+victim first (`pace_finish()`), which counts as a forced victim:
+
+```
+ open a victim (forced choice) if none --> visit LUN l = turn, turn = l + 1
+   cursor of l at the end, or LUN l ends past now + H --> idle + 1, next
+   the LUN the GC pointer programs next ends past now + H --> pass ends
+   else copy one page, idle = 0 --> next
+ pass ends: 64 copies, or idle = LUN count
+ no copy, victim open --> plm_pace_wake = first LUN end it waited for - H
+ victim empty --> erase; no line gained after pgs_per_line victims, or
+                  after a victim that copied a whole line --> stalled
+```
+
+`ssd_plm_pace_due()` is false before `plm_pace_wake`, so the idle FTL
+thread does not call a step that cannot copy on each pass.
+
+A stall also comes from no victim, read-only media, precon break, or a
+copy with no room; that victim goes back to the queue. Format,
+Sanitize, a reset and Set 13h LPE=0 give the open victim back the same
+way (`ssd_plm_pace_release()`).
+
+With `plm_ndwin_gc_us=0`, a preparation GC raises the free lines to
+`plm_ndwin_lines` in NDWIN. It runs after a request and in the idle
+pass of the FTL thread. A step
+starts when the media work of the last step, and of idle GC, has ended;
+both share one fence. It uses forced passes, since a background pass
+skips a victim with few invalid pages:
+
+```text
+ NDWIN, free < plm_ndwin_lines, not stalled, media idle
+   |
+   v
+ f0 = free --> forced pass --> free > f0? --yes--> step done, fence = media end
+                  ^               |no
+                  |          copied a whole line? --yes--> stalled
+                  |               |no
+                  +-- at most pgs_per_line passes
+                                  |still no gain
+                                  v
+                               stalled: no step until the host writes
+                               or deallocates a line of pages, or Format
+```
+
+With one invalid page per victim, a step of `pgs_per_line` passes still
+frees a line. A pass that copies as many pages as the newest line holds
+and frees none ends the step at once. A fully valid line never enters
+the victim queue, so this needs a newest line shorter than the victim,
+for example one with a grown bad block. The stall stops the FTL thread
+from spinning on a device where no victim can free a line. A retry
+needs a line of new host pages or deallocated pages, since fewer pages
+cannot give a forced pass a line to free. The count of host pages only
+grows: precon and a failed write do not lower it. Write Zeroes with
+DEAC counts as a deallocate, a Copy as host pages, and Format or
+Sanitize clears the stall.
+
+`plm_ndwin_lines` is at least one line above the high mark. It is at
+most the lines in service, less the lines the user data fills when
+packed, the open write pointer lines and one spare. By default it is
+`gc_thres_lines`, kept in that range. Realize refuses a value out of
+range, and refuses `plm` when no value fits.
+
+Figure 249 makes 14h prohibited in the Persistent Event Log of an I/O
+controller and 13h optional, so FEMU logs neither. With `plm=off`, every
+field above stays as before. CNS 04h, 13h and 14h fail with Invalid Field
+in Command, and logs 0Ah and 0Bh fail with Invalid Log Page.
+
+The [Predictable Latency Mode](../features/plm.md) guide shows how to
+turn PLM on, drive it with nvme-cli and check it in a guest.
+
 ### Asynchronous events
 
 The controller holds up to `aerl` + 1 Asynchronous Event Requests; one more
@@ -1207,6 +1591,63 @@ registers with no guest. Cases that target this chapter include:
 | `v2-refusals` | CC.AMS other than round robin fails the enable; Identify CNS 00h on a KV namespace fails with Invalid I/O Command Set while CNS 08h answers; logs 00h and 05h refuse an unknown CSI; CNS 07h for KV is refused under CC.CSS 000b while CNS 1Ah is not; CNS 1Fh answers an allocated NSID and refuses 0 and FFFFFFFFh |
 | `endgrp-reported` | with a subsystem and FDP off, CTRATT bit 4, ENDGIDMAX and the ENDGID of a block and a KV namespace (CNS 08h, and CNS 05h for KV) report the one endurance group; CNS 19h lists group 1 for a start of 0 or 1 and no group for 2 or FFFFh; the FDP pages, FDP Mode and I/O Management are refused |
 | `endgrp-list-absent` | without a subsystem, CNS 19h fails with Invalid Field |
+| `plm-golden-off` | with `rrl=on`, a subsystem and `plm=off`: CTRATT bits 2 and 5, OAES bit 12, NSETIDMAX and both NVMSETID fields are 0; log 00h LSUPP of 0Ah and 0Bh is 0; CNS 04h fails; Feature 12h keeps subsystem scope and ignores NVMSETID; 13h, 14h, logs 0Ah and 0Bh are refused |
+| `plm-identify`, `plm-identify-hints` | with `plm=on`: CTRATT bits 2 and 5, OAES bit 12, NSETIDMAX 1, NVMSETID 1 in CNS 00h and 08h; CNS 04h lists set 1 in group 1 for a start of 0 or 1 and no set from 2; OWS is 0 without a NOWS hint and NOWS + 1 blocks with `perf_hints=on` |
+| `plm-rrl` | with `plm=on`: Feature 12h refuses NVMSETID 0 and 7, and CDW11 bits 31:16, and takes 1; a refused Set keeps the level; SEL 3 gives changeable only; log 12h gives it NVM Set scope |
+| `plm-refused` | each realize refusal of `plm`, the window limit ranges, `plm_ndwin_lines` out of range, a limit without `plm=on`, and a device with no line above the high mark |
+| `plm-nsid` | NSID 1h and FFFFFFFFh on Get and Set 12h, 13h and 14h fail with Invalid Field |
+| `plm-config` | the checks of 13h and 14h, the 512-byte round trip, Select 1 to 3, 14h while disabled, 13h LPE=1 from DTWIN, log 12h and 00h entries, CTRATT bit 5 and OAES bit 12 set |
+| `plm-lpe0` | 13h LPE=0 in DTWIN disables PLM, keeps the new thresholds and keeps the event until log 0Ah is read; LPE=0 from DISABLED |
+| `plm-logs` | log 0Ah limits, estimates, offsets and LSI checks; DTWTE falls and a second 14h DTWIN keeps it; log 0Bh zeros past 10 bytes; RAE; a read without ETYP clears nothing; ETYP with ENEV clear |
+| `plm-reset` | a reset in DTWIN with an event: 13h and 14h at defaults, logs empty, the 12h level kept |
+| `plm-no-pause` | log 0Ah reads return within 800 ms while idle GC steps sleep 1 s inside the FTL sweep |
+| `plm-defer` | DTWIN writes take the free lines under `gc_thres_lines` with no erase or GC copy; idle time in DTWIN runs no idle GC step; NDWIN runs them |
+| `plm-ndwin-prep` | with no host I/O, NDWIN raises the free lines to exactly `plm_ndwin_lines`, then runs no more steps; DTWIN runs none |
+| `plm-prep-steady` | every victim 94 % valid: the preparation still frees lines, up to the packed bound, then stalls and stops; 15 written pages start no step and no copy, the 16th starts one; the same for 15 and 16 deallocated pages; Format clears the stall |
+| `plm-fence` | with `gc_idle_ms` 3000, an idle GC step with no victim moves the shared fence; no preparation step runs before it |
+| `plm-reclaim` | a read reclaim queued by `read_reclaim_limit` waits through DTWIN writes and runs on the first NDWIN write |
+| `plm-buffer` | idle write-back (`buffer_low_pcent`) writes nothing back in DTWIN and drains to the low mark in NDWIN |
+| `plm-excursion` | a full device in DTWIN: the first fill keeps DTWIN; the first forced GC pass moves the set to NDWIN with ETYP DEAT and the log 0Bh entry; every write succeeds; DTWTE keeps what the DTWIN had left; a second DEAT with ENEV clear sets ETYP DEAT and adds no entry |
+| `plm-rain` | a failed die in DTWIN with ENEV bit 15: NDWIN, ETYP DEAT, a log 0Bh entry |
+| `plm-limits` | `plm_dtwin_reads` 64: a 16 KiB read takes DTWRE down by 4; read 65 leaves DTWIN with MVEAT; with ENEV clear, ETYP has MVEAT and log 0Bh no entry; with EXV, the entry |
+| `plm-mveat-writes` | `plm_dtwin_writes` 32: DTWWE falls by one per 4 KiB write, four for 16 KiB, one for Write Zeroes; write 33 leaves DTWIN with MVEAT |
+| `plm-dtwwe-min` | with a write buffer, a deallocate raises the room but not DTWWE in DTWIN; NDWIN shows the higher room |
+| `plm-counts` | Compare and Verify of 4 pages lower DTWRE by 4; Copy of 4 pages lowers DTWRE and DTWWE by 4; Write Zeroes with DEAC lowers DTWWE by 1; DSM, Flush and a failed Read change nothing |
+| `plm-ows` | `perf_hints=on` with a 64 KiB OWS: sixteen 4 KiB writes lower DTWWE by 1, the 17th by 2 |
+| `plm-mveat-time` | `plm_dtwin_ms` 300 and no I/O: the idle FTL thread leaves DTWIN after 300 ms and within 800 ms, with MVEAT |
+| `plm-warn` | DTRW, DTWW and DTTW each fire once per DTWIN when the estimate falls below the threshold, with their ENEV bit; with ENEV clear, no bit and no entry; DTTW comes from the idle FTL thread |
+| `plm-aen` | AEC bit 12 clear: an entry and no AEN; set: an MVEAT exit gives AEN 04h, log 0Bh; no second AEN while the Notice is masked; the log 0Bh read ends it; no AEN while the entry stays; a masked MVEAT exit on the FTL thread gives no AEN |
+| `plm-format`, `plm-sanitize` | Format NVM and Sanitize in DTWIN, with every ENEV bit and AEC bit 12: NDWIN after the command, ETYP 0, no log 0Bh entry, no AEN; the FTL runs NDWIN work again |
+| `plm-format-buffer` | Format NVM in DTWIN with 40 buffered pages and the free lines at the high mark + 1: NDWIN, ETYP 0, no log 0Bh entry |
+| `plm-vwc` | a cache disable in DTWIN that forces no GC keeps DTWIN; one whose drain forces GC at the high mark leaves with ETYP DEAT and the log 0Bh entry |
+| `plm-hold` | `plm_ndwin_min_ms` 1000: a Set 14h DTWIN completes after 1000 ms, while a Get 14h behind it answers NDWIN and the FTL holds background work; with 1.5 s programs, a 14h after a write completes when the program ends |
+| `plm-hold-reset` | CC.EN 0 while a 14h waits: no CQE after the next enable, past the deadline; the FTL holds nothing |
+| `plm-hold-abort` | Abort of the held CID: its CQE 07h comes first, then the Abort with Dword 0 bit 0 clear; NDWIN; no CQE at the old deadline |
+| `plm-hold-cancel` | a Cancel that names the held CID fails; the 14h still completes at its deadline and enters DTWIN |
+| `plm-hold-second` | a second 14h NDWIN: 0Ch first, then success; a second 14h DTWIN: 0Ch first, and the second is held |
+| `plm-hold-lpe0`, `plm-hold-lpe1` | 13h LPE=0: the held 14h gets Invalid Field first, PLM is disabled; LPE=1: 0Ch first, a new NDWIN |
+| `plm-hold-format`, `plm-hold-sanitize` | Format or Sanitize: the held 14h gets 0Ch first, then the command succeeds; NDWIN |
+| `plm-hold-small-abort`, `plm-hold-small-seq`, `plm-hold-small-full` | admin CQ of 2 entries: an Abort ends the hold, its CQE first, then 07h; a second 14h gets 0Ch and the hold stays to its deadline; a held CQE waits while the CQ is full and posts once the host takes a CQE |
+| `plm-hold-room` | admin CQ of 4 with one free slot: an Abort waits in the SQ; once the host takes a CQE, 07h comes first, then the Abort |
+| `plm-hold-unplug` | unplug while a 14h waits: QEMU answers past the deadline (liveness only; the sanitizer run checks the timer leak) |
+| `plm-pace-wait` | paced GC with H 5 ms: no host read in the NDWIN waits past H + 2 tR + tPROG + tBERS |
+| `plm-pace-rate` | 4 x 4 LUNs: paced GC reaches the target within 1.5 times the media time of its copies and erases; every page then reads back, and x-ftl-check finds no lost mapping |
+| `plm-pace-hold` | the hold runs paced GC (hold 1, prep 1); its CQE comes with the target met, no open victim and no GC lead; DTWIN writes run no GC |
+| `plm-pace-io-hold` | a 1.5 s host program in the hold does not move its end past NTWTML |
+| `plm-pace-stall` | no victim: paced GC stalls with no copy, and a Set 14h DTWIN completes at once |
+| `plm-pace-cap` | default cap 30 s; with a 1.5 s cap and slow erases the DTWIN starts at the cap, DTWWE below DTWWT |
+| `plm-pace-forced` | forced GC finishes the paced victim (a takeover in log C0h) and counts forced victims; every write succeeds, and every page reads back |
+| `plm-pace-zero` | `plm_ndwin_gc_us=0`: preparation steps, a lead of 3 ms or more, and prep 0 in the hold |
+| `plm-pace-off` | `plm=off`: x-plm-pace refuses, background GC copies at `gc_thres_lines`, the NDWIN record stays zero |
+| `plm-pace-reset` | CC.EN 0 with a paced victim open: the victim goes back, and every page reads its last value |
+| `plm-pace-churn` | the host writes and deallocates pages under and ahead of the cursors of an open paced victim; GC reaches the target with no stall and no lost mapping |
+| `plm-pace-release-lpe`, `-format`, `-gcus` | Set 13h LPE=0, Format NVM or x-plm-gc-us 0 with a paced victim open and the FTL held: no open victim after the command, and every page reads back |
+| `plm-pace-maint` | in a paced NDWIN, an idle step still runs the queued read reclaim |
+| `plm-pace-cap-min` | `plm_ndwin_min_ms` 8000 and a 1 second cap: the held Set 14h completes at the cap |
+| `plm-pace-spin` | while an erase blocks every LUN, steps that copy nothing stay few |
+| `plm-pace-band` | `plm_ndwin_lines` 2 under `gc_thres_lines` 3: paced GC raises the free lines past `gc_thres_lines` |
+| `plm-gc-record-2pl` | two planes: erases = 2 x victims, and the LUN time counts each multi-plane erase once |
+| `plm-aen-race` | 64 log 0Bh reads race an MVEAT exit: each time the log data or the AEN shows the entry (timing dependent) |
 | `features-reset`, `features-reset-vwc` | features return to defaults on reset |
 | `admin-fuzz`, `io-fuzz` and its variants | structured fuzzing of admin and I/O commands |
 
@@ -1289,6 +1730,8 @@ The documentation example above (`frontend-sharded-pollers`) is started by
 | `hw/femu/dma.c` | PRP and SGL mapping, `femu_dma_rw` |
 | `hw/femu/lib/rte_ring.c`, `hw/femu/lib/pqueue.c` | the rings and the completion heap |
 | `hw/femu/nvme.h` | `NvmeSQueue`, `NvmeCQueue`, `NvmeRequest`, `FemuCtrl`, `FemuPollerCtr`, register layout |
+| `hw/femu/femu-plm.c` | `femu_plm_check()`, `femu_plm_nvmset_list()` (CNS 04h), features 13h and 14h, logs 0Ah and 0Bh, the FTL snapshot, the NDWIN target in `femu_plm_init()`, the DTWIN amounts, limits and warnings in `femu_plm_count()` and `femu_plm_step()`, the AEN in `femu_plm_event()`, the NDWIN of Format and Sanitize in `femu_plm_format()`, the held Set 14h and its drop paths in `femu_plm_hold_post()`, `femu_plm_abort()` and `femu_plm_drop()` |
+| `hw/femu/bbssd/ftl-line-gc.c`, `hw/femu/bbssd/bb.c` | `ssd_plm_prep_due()`, `ssd_plm_prep_step()`, `bb_plm_idle()`: the NDWIN preparation GC; `ssd_plm_pace_step()`, `ssd_plm_pace_release()`: paced GC; the DEAT check in `do_gc_pass()` |
 | `hw/femu/femu-ext-ops.h` | `FemuExtCtrlOps`, the mode handler table, and its rules |
 
 ## Related pages

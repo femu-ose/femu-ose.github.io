@@ -176,6 +176,10 @@ const sidebars = {
         },
         {
           "type": "doc",
+          "id": "features/plm"
+        },
+        {
+          "type": "doc",
           "id": "features/tcg-opal"
         },
         {
