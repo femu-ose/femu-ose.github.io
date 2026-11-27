@@ -3,12 +3,12 @@ title: "Tutorial 01: your first SSD"
 description: "You start a guest with a small BlackBox SSD (BBSSD) from a QEMU command line you write yourself, look at the device the guest sees, measure read and write..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/tutorials/01-first-ssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/tutorials/01-first-ssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/tutorials/01-first-ssd.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/tutorials/01-first-ssd.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/tutorials/01-first-ssd.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/tutorials/01-first-ssd.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -55,7 +55,7 @@ From `build-femu/`:
     -device virtio-scsi-pci,id=scsi0 -device scsi-hd,drive=hd0 \
     -drive file=$OSIMGF,if=none,cache=none,format=qcow2,id=hd0 \
     -net user,hostfwd=tcp::$SSH_PORT-:22 -net nic,model=virtio \
-    -device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25 \
+    -device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_base=raw \
     -nographic
 ```
 
@@ -71,6 +71,7 @@ needs. The FEMU device:
 | `femu_mode=1` | BlackBox mode: the device runs its own FTL, GC and NAND timing |
 | `nchs=4,luns_per_ch=4,blks_per_pl=128` | the geometry from step 1; the page size and pages per block keep their defaults |
 | `op_pcent=25` | 25% over-provisioning |
+| `gc_thres_base=raw` | GC levels count every line, as when the numbers below were measured; see [tutorial 02](02-gc-and-waf.md#1-the-device) |
 
 Wait for the `femu-guest login:` prompt, about 30 seconds. Leave this
 terminal running. To stop QEMU, press `Ctrl-a` then `x`.

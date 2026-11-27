@@ -3,12 +3,12 @@ title: "Parameter manual"
 description: "This manual explains how to configure an emulated device: the ways a parameter reaches FEMU, then every group of parameters by component, with what each one..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/reference/parameter-manual.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/reference/parameter-manual.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/parameter-manual.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/reference/parameter-manual.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/parameter-manual.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/reference/parameter-manual.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -398,6 +398,7 @@ Design: [garbage collection](../design/ftl.md#garbage-collection).
 | --- | --- | --- | --- |
 | `gc_thres_pcent` | percent of lines in use | 1 to 100 | background GC starts; KV: share of the NAND usable for values |
 | `gc_thres_pcent_high` | percent of lines in use | `gc_thres_pcent` to 100 | forced GC inside writes; also sizes the reserve |
+| `gc_thres_base` | name | `auto` (unset), `raw`, `spare` | the lines the two percentages count: `raw` all, `spare` the lines left once the namespaces are full; `auto` is `spare` with `op_pcent` and enough spare, else `raw` |
 | `gc_bg_invalid_pcent` | percent of the pages of a victim | 0 to 100; 0 keeps the 1/8 rule | least invalid share of a background victim; for FDP reclaim units, unwritten pages count as invalid |
 | `gc_policy` | name | `greedy`, `random`, `cost-benefit`, `fifo`, `d-choice`; under FDP a name other than `greedy` needs `gc_strategy=0` | victim line policy; under FDP the reclaim unit policy |
 | `gc_strategy` | number | 0 greedy, 1 cost-benefit, 2 random, 4 per-handle; FDP only | victim reclaim unit policy |
@@ -407,6 +408,10 @@ Interactions:
 
 - Background GC takes only a line with at least 1/8 of its pages invalid;
   forced GC takes the best line whatever it holds.
+- With the spare levels the forced level is at least one line per open
+  write pointer. `gc_thres_base=spare` refuses a namespace that leaves
+  fewer than 2 spare lines beyond it and the open pointers. `auto` keeps
+  the raw levels then, and warns once per namespace.
 - `gc_bg_invalid_pcent` sets another share than 1/8. A value of 50 holds
   background reclaim at 2 or fewer pages programmed for each page freed.
 - Set `gc_thres_pcent` above the share of the NAND the namespace fills.

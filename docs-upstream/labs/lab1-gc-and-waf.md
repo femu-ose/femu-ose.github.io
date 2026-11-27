@@ -3,12 +3,12 @@ title: "Lab 1: GC and WAF"
 description: "BlackBox SSD from two inputs. The first is the share of the NAND that the namespace fills. The second is the pair of garbage collection (GC) thresholds. You..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/labs/lab1-gc-and-waf.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/labs/lab1-gc-and-waf.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/labs/lab1-gc-and-waf.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/labs/lab1-gc-and-waf.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/labs/lab1-gc-and-waf.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/labs/lab1-gc-and-waf.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -28,8 +28,9 @@ in tutorial 02, and do [Before the first lab](index.md#before-the-first-lab).
 ## 1. Background: three operating regions
 
 The device has 128 lines. A line is one block on each of the 16 LUNs:
-16 x 256 pages of 4 KiB, or 16 MiB. The FTL turns the two thresholds
-into counts of free lines:
+16 x 256 pages of 4 KiB, or 16 MiB. Each device line of this lab sets
+`gc_thres_base=raw`, so the FTL turns the two thresholds into counts of
+free lines of the whole NAND:
 
 ```
  bg_free     = int((1 - gc_thres_pcent / 100)      x 128)   background GC
@@ -83,23 +84,23 @@ each line.
 Part A, the background threshold:
 
 ```
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_base=raw
 
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=90
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=90,gc_thres_base=raw
 
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=95
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=95,gc_thres_base=raw
 ```
 
 Part B, the spare capacity, with `gc_thres_pcent=90`:
 
 ```
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=7,gc_thres_pcent=90
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=7,gc_thres_pcent=90,gc_thres_base=raw
 
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=15,gc_thres_pcent=90
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=15,gc_thres_pcent=90,gc_thres_base=raw
 
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=50,gc_thres_pcent=90
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=50,gc_thres_pcent=90,gc_thres_base=raw
 
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=100,gc_thres_pcent=90
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=100,gc_thres_pcent=90,gc_thres_base=raw
 ```
 
 Part B also uses the `op_pcent=25,gc_thres_pcent=90` run of part A.

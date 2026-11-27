@@ -3,12 +3,12 @@ title: "FDP: Flexible Data Placement"
 description: "This chapter describes how FEMU implements NVMe Flexible Data Placement (FDP): how the subsystem builds reclaim groups, reclaim units and reclaim unit..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/design/fdp.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/design/fdp.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/fdp.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/design/fdp.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/fdp.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/design/fdp.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -120,6 +120,26 @@ namespace as for a bbssd one, since CSD runs the same FTL
   unit free, even where the percentage rounds to none, unless
   `gc_thres_pcent_high` is 100 (`bb_fdp_forced_units()`): a pass can fill its
   destination part way through a victim and needs a free unit to go on.
+- With `gc_thres_base=spare` (the default with `op_pcent`), the two
+  percentages count the spare units of each group: the pool less the units
+  that hold every namespace. `bb_fdp_gc_levels()` then keeps at least
+  `fdp.nruh` units for forced GC. With `gc_thres_base=spare`, realize
+  refuses a group whose spare is under the forced level, the open units
+  and 2. `auto` keeps the raw levels for such a group and warns once per
+  namespace, so the old reserve then decides:
+
+  ```text
+  avail = units - eol and pSLC units - ceil(exposed pages / unit pages)
+  open  = 2 x fdp.nruh - 1 if the handles are Initially Isolated
+  hi    = max(avail x (100 - gc_thres_pcent_high) / 100, fdp.nruh)
+  bg    = max(avail x (100 - gc_thres_pcent) / 100, hi + 1)
+  need  = hi + open + 2
+  avail < need: refused with spare; raw levels and a warning with auto
+  ```
+
+  The forced level counts `fdp.nruh`, not `open`. Forced GC runs before
+  each host page that may take a unit. One pass moves one victim, so it
+  opens at most one collect unit before its erase frees one.
 - The namespace must fit in the units left after the reserve
   (`bb_check_capacity()`), or the controller is refused at realize:
 

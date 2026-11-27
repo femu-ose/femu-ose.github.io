@@ -3,12 +3,12 @@ title: "Supported combinations"
 description: "Each section is a device property and the refusals that name it: the messages realize, or a runtime setter, gives for a combination FEMU does not support. A..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/reference/combinations.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/reference/combinations.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/combinations.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/reference/combinations.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/combinations.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/reference/combinations.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -263,9 +263,42 @@ own description allows. A message keeps its format directives (`%s`,
 - events_file: a text file of at most %d KiB
 - events_file: more than %d events
 - events_file: more than %d lines
+- events_log needs a command line in events_file
+- events_log needs events_file
+- events_log: '%s' is the events_file, or a persist_file, pel_file, io_trace or events_log of a device
+- events_start=qmp needs events_file
 - test clock does not work with events_file
+- the events_file schedule has not started
+- the events_file schedule is stopped already
+- the events_file schedule runs already
 - the femu device has no events_file
 - x-events-now needs an events_file
+- x-fault-bh-hold needs a cfs or power-loss line in events_file
+- x-fault-sel needs a command line in events_file
+
+## `events_log`
+
+- events_log must not be empty
+- events_log needs a command line in events_file
+- events_log needs events_file
+- events_log: '%s' ends in a partial line, which the next record would join
+- events_log: '%s' is a link to nothing
+- events_log: '%s' is not a regular file, /dev/null or /dev/full
+- events_log: '%s' is the events_file, or a persist_file, pel_file, io_trace or events_log of a device
+- events_log: no directory for '%s'
+- femu-save-data: '%s' is a device's io_trace or events_log
+- pel_file: '%s' is an io_trace or events_log of a device
+- persist_file: '%s' is an io_trace or events_log of a device
+- x-fault-log-hold needs an events_log
+
+## `events_max_faults`
+
+- events_max_faults takes %u to %u
+
+## `events_start`
+
+- events_start takes enable or qmp
+- events_start=qmp needs events_file
 
 ## `extended`
 
@@ -391,6 +424,10 @@ own description allows. A message keeps its format directives (`%s`,
 - FEMU %s: set gc_policy or gc_strategy under FDP, not both
 - FEMU bbssd: gc_strategy must be %d (greedy), %d (cost-benefit), %d (random) or %d (per-handle)
 
+## `gc_thres_base`
+
+- gc_thres_base must be auto, raw or spare, got %s
+
 ## `gc_thres_pcent`
 
 - FEMU bbssd: gc_thres_pcent and gc_thres_pcent_high must be in [1, 100], got %d and %d
@@ -444,11 +481,14 @@ own description allows. A message keeps its format directives (`%s`,
 
 ## `io_trace`
 
-- femu-save-data: '%s' is a device's io_trace
+- events_log: '%s' is the events_file, or a persist_file, pel_file, io_trace or events_log of a device
+- femu-save-data: '%s' is a device's io_trace or events_log
 - io_trace must not be empty
 - io_trace: '%s' is a persist_file, pel_file or io_trace of a device
 - io_trace: cannot write '%s'
 - io_trace: no directory for '%s'
+- pel_file: '%s' is an io_trace or events_log of a device
+- persist_file: '%s' is an io_trace or events_log of a device
 
 ## `iu_pages`
 
@@ -694,6 +734,7 @@ own description allows. A message keeps its format directives (`%s`,
 - FEMU bbssd: hmb_mb is at most 65536 and needs mapping=dftl without FDP, KV or shared namespaces; hmb_ns must not be negative
 - FEMU bbssd: the %u namespaces expose %
 - FEMU bbssd: the %u namespaces share one FTL and expose %
+- FEMU bbssd: the namespaces leave %
 - FEMU: gc_idle_ms is not supported with shared namespaces
 - a rotational subsystem needs NVM namespaces; namespace %d is %s
 - bbssd_ns_limit must be between 1 and %u and cover the boot namespaces
@@ -899,10 +940,12 @@ own description allows. A message keeps its format directives (`%s`,
 
 ## `pel_file`
 
+- events_log: '%s' is the events_file, or a persist_file, pel_file, io_trace or events_log of a device
 - femu-save-data: '%s' is a device's pel_file
 - io_trace: '%s' is a persist_file, pel_file or io_trace of a device
 - pel_file '%s' ends in .lock, which names a lock file
 - pel_file '%s' is the file of a background femu-save-data
+- pel_file: '%s' is an io_trace or events_log of a device
 - persist_file and pel_file name one file
 
 ## `perf_hints`
@@ -912,6 +955,7 @@ own description allows. A message keeps its format directives (`%s`,
 ## `persist_file`
 
 - FEMU: rrl is not supported with persist_file
+- events_log: '%s' is the events_file, or a persist_file, pel_file, io_trace or events_log of a device
 - femu-save-data: background=true cannot write this device's own persist_file '%s'
 - femu: rain_loss is not supported with persist_file
 - io_trace: '%s' is a persist_file, pel_file or io_trace of a device
@@ -921,6 +965,7 @@ own description allows. A message keeps its format directives (`%s`,
 - persist_file '%s' has a short LBA status section
 - persist_file '%s' has bytes past its FTL state
 - persist_file '%s' has no FTL state, and an aging model needs the media history
+- persist_file '%s' is in use by a background femu-save-data
 - persist_file '%s' is in use by another device
 - persist_file '%s', namespace %u: %s
 - persist_file '%s', namespace %u: the FTL section is longer than this FTL's
@@ -931,6 +976,7 @@ own description allows. A message keeps its format directives (`%s`,
 - persist_file must not be empty
 - persist_file: '%s' ends in .lock, which names a lock file
 - persist_file: '%s' is a link to nothing
+- persist_file: '%s' is an io_trace or events_log of a device
 - persist_ftl needs persist_file
 - persist_load_only needs an existing persist_file; '%s' does not exist
 - persist_load_only needs persist_file

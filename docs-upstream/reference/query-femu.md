@@ -3,12 +3,12 @@ title: "QMP query-femu"
 description: "query-femu is a QMP command that reports the FTL state of a FEMU NVMe controller to the host. It needs no guest tools. The schema is in qapi/femu.json, and..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/reference/query-femu.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/reference/query-femu.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/query-femu.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/reference/query-femu.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/query-femu.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/reference/query-femu.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -569,11 +569,17 @@ Only one query at a time can wait on a device.
 ## Timed actions: query-femu-events
 
 QMP command `query-femu-events` returns the `events_file` schedule of a
-controller: its state (`waiting`, `running` or `done`) and, for each event,
-the file line, the action, its time and when it ran, in ms after the
-first enable, and its result (`pending`, `done` or `failed`). It works
+controller: its state (`waiting`, `running`, `stopped` or `done`) and, for
+each event, the file line, the action, its time and when it ran, in ms
+after the start, and its result (`pending`, `done` or `failed`). It works
 before the first enable and after a power cut. See
 [timed actions](../guides/measuring.md#timed-actions-events_file).
+
+QMP commands `femu-events-start` and `femu-events-stop` start, stop and
+resume the schedule. Each takes an optional `path`. A stop freezes the
+match counts and the times. With `events_start=qmp` the schedule waits for
+the first `femu-events-start`. See
+[start and stop](../guides/measuring.md#start-and-stop).
 
 ## I/O stage times: query-femu-stages
 

@@ -3,12 +3,12 @@ title: "Measuring"
 description: "How to read FEMU's counters, measure latency and throughput from the guest, and get numbers that repeat from run to run. Commands in sh blocks run inside..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/guides/measuring.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/guides/measuring.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/measuring.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/guides/measuring.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/measuring.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/guides/measuring.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -305,8 +305,584 @@ reads and checks the whole file and names the line of any error.
 - The times are host time. Events also run while the VM is stopped.
 - `query-femu-events` lists each event with its time, when it ran and
   its result. A failed action stops the events after it.
-- Limits: 1024 lines, each of at most 256 bytes, and 64 KiB a file. Not
-  with `csd_pause`.
+- Limits: 1024 lines, each of at most 256 bytes, and 64 KiB a file. Time
+  lines and command lines share the 1024. Not with `csd_pause`.
+
+### Start and stop
+
+`events_start` sets when the schedule starts. `enable` (the default)
+starts it at the first enable. `qmp` waits for the QMP command
+`femu-events-start`, so a test can boot, make a file system and then
+start the faults. `femu-events-stop` stops a running schedule, and
+`femu-events-start` resumes it. Both work with either value.
+
+```text
+ WAITING --femu-events-start, or first enable (enable)--> RUNNING
+ RUNNING --femu-events-stop--> STOPPED --femu-events-start--> RUNNING
+ RUNNING --every event ran, no line can select--> DONE
+```
+
+- A stop freezes the match count of each command line and the time of
+  the time lines. On a resume the times move on by the time of the
+  stop: a line at 1000 ms runs 1000 ms of running time after the start.
+- The `step` count goes on during a stop, since it counts commands.
+- A stop cancels nothing that a line selected before it: a pending cut,
+  a `wb-fail` mark and a held command stay.
+- A start before the first enable is the start: the enable then changes
+  nothing. `events_start=qmp` needs `events_file`.
+- A start of a running schedule, and a stop of a waiting or a stopped
+  one, fail with an error. A schedule with a `%` line never reaches
+  DONE.
+
+```text
+ -> { "execute": "femu-events-start",
+      "arguments": { "path": "/machine/peripheral/femu0" } }
+ <- { "return": {} }
+```
+
+### Command lines
+
+A line that starts with `@` names commands, not a time. The FTL thread
+checks each command against these lines while the schedule runs (see
+[start and stop](#start-and-stop)). A file
+can mix time lines and command lines. Command lines work on bbssd only.
+
+```text
+ # the 3rd Write that touches blocks 0-4095 of namespace 1
+ @write,ns=1,lba=0-4095#3 power-loss
+ # each Flush, odds 1000000 ppm
+ @flush%1000000~7 flush-lie
+ @write#100 wb-fail mode=old report=once
+ @read#50 hang
+ @any#1000 cfs
+```
+
+```text
+ line    = "@" op *("," key "=" value) ("#" N | "%" PPM "~" SEED)
+           SP action *(SP option)
+ op      = any | read | write | fua | flush | wzero
+ key     = ns (an attached namespace) | lba (A-B, blocks, A <= B)
+
+ command --> opcode in the set? namespace attached? range in NSZE?
+             transfer within MDTS (Read, Write; with extended metadata)?
+   no  --> no line counts it
+   yes --> each line that matches, in file order:
+             count the match; #N: select the Nth; %PPM: draw, select
+             when the draw (0 to 999999) is below PPM
+           in each group the first selected line wins; later ones are
+           superseded
+```
+
+- `lba=A-B` matches any command with a block in A to B. A Flush has no
+  blocks, so it never matches `lba=`. `fua` is a Write with FUA set.
+  `any` is each command of the set. Dataset Management and Copy are not
+  matchable, since their ranges are in guest memory.
+- `ns=N` matches the NSID of the command. A Flush to all namespaces
+  (NSID FFFFFFFFh) matches only lines with no `ns=`.
+- `#N` takes N from 1 to 2^64 - 1. `%PPM~SEED` takes PPM 0 to 1000000
+  and a seed 0 to 2^63 - 1. Each line draws from its own splitmix64
+  state, which starts at SEED.
+
+| Action | Options | Op | Group | Needs |
+| --- | --- | --- | --- | --- |
+| `power-loss` | `at=pre`, `keep=PPM`, `grain=page\|lba`, `seed=S` | any | terminal | `power_loss=on`; no `durable_at_done`; `grain=lba` needs `awupf_lbas` 0 or 1; `keep=` above 0 not with FDP |
+| `cfs` | `at=pre` | any | terminal | `power_loss=on` |
+| `hang` | none | any | terminal | |
+| `write-fail` | none | `write`, `fua`, `wzero` | data | |
+| `wb-fail` | `mode=unc\|old`, `report=sticky\|once`, `aer=off\|on` | `write` | data | `power_loss=on`, `vwc=1`; no `durable_at_done`, `buffer_low_pcent` or FDP |
+| `fua-lie` | none | `fua` | data | `power_loss=on`; no `durable_at_done` |
+| `read-unc` | none | `read` | data | |
+| `flush-lie` | none | `flush` | data | `power_loss=on`, `vwc=1`; no `durable_at_done` |
+| `sdc` | `kind=flip\|lost\|misdirect` (needed), `lba=L` | `write` | sdc | `sdc=on` |
+| `delay` | `ms=D`, 1 to 600000 (needed) | any | timing | |
+| `ana=`, `slow=` | none | any | none | as on a time line |
+
+- The group rules: a selected line that an earlier line of its group
+  beat is superseded, and it still uses its count. A winning
+  `power-loss` or `cfs` leaves every other winner with no effect; a
+  winning `hang` does that to a `delay` only. A `wb-fail` on a FUA Write
+  has no effect, since a FUA Write never enters the buffer. These checks
+  use the command as the host sent it, never as another action changes
+  it.
+- Realize refuses command lines with `ns_mgmt`, `namespace_modes`, a
+  `femu-subsys`, `shared_ftl`, `cxl_ssd` and modes other than bbssd. An
+  unknown, repeated or out-of-range op, key or option fails realize, and
+  the error names the line. A time line keeps its grammar: one action of
+  `ana=`, `power-loss` or `slow=`, with no option.
+- A fused Compare and Write pair (`fused_cw=on`) never matches. Neither
+  command of the pair counts toward `#N` or draws for `%PPM`, so
+  `@write#N` counts plain Writes only. No action applies to half of a
+  pair, which the host asked to run as one atomic unit.
+- A comment takes a whole line: `#` after an action is an option, and
+  realize refuses it.
+- The MDTS check counts extended metadata, as the Read and Write
+  handler does, except a PRACT tuple that the controller inserts.
+- With no command line, the FTL thread has no schedule to check: one
+  pointer test per command, and no decode, count or draw.
+- Each action has an effect: `flush-lie`, `fua-lie` (see
+  [lies](#lies)), `wb-fail` (see
+  [write-back failures](#write-back-failures)), `hang` and `cfs` (see
+  [hang and controller fatal status](#hang-and-controller-fatal-status)),
+  `power-loss` (see [a cut at a command](#a-cut-at-a-command)), and
+  `delay`, `read-unc`, `write-fail` and `sdc` (see
+  [one-command faults](#one-command-faults)).
+- `ana=` and `slow=` act on time lines only. On a command line each
+  selection has no effect, reason `not-modelled`: their change runs
+  from the main loop, which a command does not wait for.
+- With no `wb-fail` line, none of its hooks runs: the data path tests
+  one pointer or one counter. The qtest property `x-fault-sel` reports,
+  per command line,
+  `<line>:<matched>:<selected>:<applied>:<superseded>:<no-effect>`.
+  `x-fault-draw` takes a seed and returns its draws in order.
+  `x-fault-hold` parks the FTL thread for that many ms at the next
+  matched command, and `x-fault-held` reads 1 while it is parked.
+- `query-femu-events` lists the time lines in `events`. Its `state`
+  stays `running` while a line can select: a `#N` line before its Nth
+  match, or any `%` line. The fault records of the command lines come
+  next.
+
+### Lies
+
+A lie makes a command succeed without the durability it claims. The
+buffered pages stay volatile, so a later power cut
+(`simulate-power-loss`) rolls them back and the host loses a version it
+saw acknowledged.
+
+```text
+ host                      FTL                          power cut
+ ----                      ---                          ---------
+ Write A0, Flush           A0 on the media
+ Write A1                  buffer: A1 (undo image A0)
+ Flush (flush-lie)         no write-back, no wait;
+   <-- success             every buffered page: lie mark
+                                                        A1 rolled back
+ read A --> A0, though the host saw A1 flushed
+```
+
+- `flush-lie`: the Flush skips the write-back of the buffer and the
+  waits after it, and completes with success. Each buffered page gets
+  the lie mark; `buffered_at_flush_lie` counts the buffered pages. With
+  an empty buffer the Flush runs as usual, and the lie has no effect.
+- `fua-lie`: the FUA Write takes the buffered path, as a Write without
+  FUA does. Each buffered page of the write gets the lie mark when the
+  write completes; `lie_pages` counts these buffered pages.
+- The mark goes with the page. A later Flush or write-back that programs
+  the page makes it durable, and a cut then loses nothing. A cut or a
+  `wb-fail` that rolls a marked page back counts it in the qtest
+  property `x-fault-lie-lost`.
+- After the FTL ran the command, the lie writes an `apply` record whose
+  `cause` is its `select` record:
+
+| Outcome | Reason | When |
+| --- | --- | --- |
+| `done` | | the lie took place; the record has its page count |
+| `no-effect` | `cmd-failed` | the command failed after the match, for example on a data transfer error |
+| `no-effect` | `plp` | working `plp`: the cut writes the buffer back. With no energy left at the cut, the pages roll back as they would with no lie |
+| `no-effect` | `no-buffer` | the write buffer takes no write: `vwc=0` with no `plp`, a cache the host disabled, or a failed `plp` in write-through mode |
+| `no-effect` | `atomic` | `fua-lie` on a write that `awupf_lbas` makes one transaction: it programs directly |
+| `no-effect` | `durable` | no buffered page is left volatile: a Flush over an empty buffer (a write-protected namespace has one), or a FUA Write that a stream or a write-back in the command programmed |
+
+```text
+ {"id":2,"cause":1,"origin":"sched-cmd","line":1,"match":2,
+  "action":"flush-lie","phase":"apply","step":5,"nsid":1,"sqid":1,
+  "cid":4,"opc":0,"fua":false,"slba":0,"nlb":0,"outcome":"done",
+  "buffered_at_flush_lie":1}
+```
+
+- The checks of the line use the command as the host sent it, so a
+  later `@fua` line still matches a FUA Write that `fua-lie` selected.
+  The command keeps its FUA bit: the FTL reads the lie from the
+  request. The `select` record keeps `fua` true.
+- The counters of `x-fault-sel` count the selection. A lie with no
+  effect counts as applied there; its `apply` record gives the reason.
+
+### Write-back failures
+
+`wb-fail` marks the buffered pages of the Write it selects. A
+write-back that meets a marked page fails it: the page never programs.
+A later completion tells the host.
+
+```text
+ select (FTL step)       the Write marks each page it buffers: slot S
+ write-back meets mark   restore the undo image; lost blocks:
+                           mode=unc  Unrecovered Read Error
+                           mode=old  the old data (no error)
+                         fail record, AER if aer=on
+ draining completion     Write Fault (I/O) or Internal Error (Admin)
+ report=once             spent when that CQE posts
+ report=sticky           every later drain fails, until a reset
+```
+
+- A lost block is a block whose bytes or state differ from the undo
+  image. A block that no buffered write changed keeps its data.
+- A page keeps one mark, the oldest. A Write of the whole page before
+  the write-back clears the mark, with a `supersede` record. A
+  partial Write keeps it.
+- A direct program (FUA, a stream, an `awupf_lbas` transaction) over a
+  marked page writes the page back first. The failure fires
+  there, and the Write gets Write Fault. Then the direct program of its
+  new bytes runs as usual.
+- Which completion reports:
+
+| Class | Write-back | The completion that reports |
+| --- | --- | --- |
+| foreground | a Write at the watermark | that Write |
+| drain command | Flush, Write Zeroes, Dataset Management, Copy, Write Uncorrectable | that command, Write Fault |
+| drain command | cache disable (Set Features VWC=0), Write Protect (Set Features 84h), Format NVM, Sanitize | that command, Internal Error |
+| background | the `plp` write-through switch at enable, a shutdown | the next draining completion |
+| power cut | the `plp` write-back of a cut | none: the cut drops every report |
+
+- A completion reports the failures of the namespaces it drains. A
+  Write Protect change and a Format drain the namespace they name, or
+  all of them for FFFFFFFFh. A cache disable and a Sanitize drain all.
+  An I/O command drains its own namespace; a Flush to FFFFFFFFh drains
+  all.
+- A draining completion is a Flush (not a lying one) or any command
+  whose FTL step wrote the buffer back. A Flush over an empty buffer
+  reports a sticky failure too. A fused pair reports nothing; its
+  failure stays pending.
+- A command that `read-unc` or `write-fail` ended reports no failed
+  write-back. It keeps its own status and its one Error Information
+  entry, and the failure stays pending for the next draining
+  completion.
+- A failure is pending, then reserved by the completion that reports
+  it, then spent when that CQE posts. A CQE that never posts (the
+  SQ is deleted, a reset, a cut) puts it back to pending. A reserved
+  failure is not reported again by another completion.
+- `report=sticky` sets DNR. A Controller Reset ends every report and
+  keeps the marks: their pages are still in the buffer. A failed cache
+  disable keeps the cache on. A shutdown that meets a failure
+  keeps SHST at 00b and sets CFS.
+- Error Information log: each failure writes an entry at once, with
+  SQID, CID and location FFFFh, the first lost block and the namespace.
+  Each reporting completion then adds an entry with its own SQID and
+  CID. `csinfo` holds the fault slot in both.
+- `aer=on` queues an Error AER (information 04h, log 01h) after the
+  entry of the failure, except at a power cut. So the host always finds
+  the entry that the AER names. The qtest property `x-fault-wbf-aer`
+  counts these AERs, since the reset after a cut drops queued events.
+- At most 256 fault slots are live. A selection with no free slot has
+  no effect, reason `slots-full`.
+
+| Phase | Outcome | Fields |
+| --- | --- | --- |
+| `apply` | `marked`, or `no-effect` | `slot`, `pages`; the reasons of a lie, `slots-full`, or `marked` when every page kept an older mark |
+| `fail` | `unc` or `old` | `slot`, `lba_mask` (the first 64 blocks), `lost` (every lost block), `found`: `command` or `background`, `status` 640 |
+| `report` | `reported` | `slot`, `found`: `self` or `pending`, `status`; the reporting command |
+| `supersede` | `superseded` | `slot`; the Write that cleared the mark |
+
+### Hang and controller fatal status
+
+`hang` lets its command run, then holds its CQE. `cfs` holds its
+command before it runs and stops the controller. A reclaim gives each
+held command back to its queue, with no CQE.
+
+```text
+ hang:  FTL step (the command runs) --> poller: no CQE, held
+          apply record (done, status = the withheld status)
+          x-fault-hung + 1
+ cfs:   FTL step: the command parks, unrun; the FTL takes no more
+          --> main loop: pause the dataplane, CSTS.CFS = 1
+          apply record (done)
+ reclaim: Delete SQ (its commands), Controller Reset, shutdown,
+          power cut, unplug (all) --> reclaim record, no CQE
+```
+
+- A hung command did its work: a hung Write programs its data, and a
+  hung Read transfers its data. Its LBA ranges go back, so later
+  commands on the same blocks run. Other commands of the same queue and
+  of other queues complete as usual.
+- An Abort finds no hung command in its SQ, so it is not performed
+  (dword 0 bit 0 set), and the command stays held. A Cancel does not
+  find it either.
+- A hung command reports no `wb-fail` failure. Its failure stays
+  pending, and the next draining completion reports it, with `found`
+  `pending`.
+- The qtest property `x-fault-hung` counts the held commands. A
+  Controller Reset takes it back to 0, and the hang line can select
+  again.
+- After `cfs` the controller fetches no I/O or Admin command, posts no
+  CQE and sends no AER. A shutdown does no work: SHST stays 00b and CFS
+  stays 1, so a host that waits for it times out (Linux reports a
+  shutdown timeout). A Controller Reset clears CFS and gives the parked
+  command back; a power cut does too. The parked command never ran, so
+  its blocks keep their old data.
+- `cfs` needs `power_loss=on`. A time line cannot name `cfs`.
+- A reset, a queue deletion or a cut that comes between the park and
+  the main loop step ends the park. That step then does nothing. The
+  qtest property `x-fault-bh-hold` keeps that step back, and
+  `x-fault-parked` reads 1 while a command is parked.
+
+| Phase | Outcome | Fields |
+| --- | --- | --- |
+| `apply` | `done` | `status` for `hang`: the status its CQE would carry |
+| `reclaim` | `reclaimed` | `reason`: `sq-deleted`, `reset`, `shutdown`, `power-cut` or `unplug` |
+
+### A cut at a command
+
+A `power-loss` command line cuts the power before its command runs
+(`at=pre`, the only point). The command parks, unrun, as for `cfs`, and
+a fence stops the I/O CQEs. Once each poller has seen the fence, the
+main loop cuts the power as `simulate-power-loss` does.
+
+```text
+ FTL step: the command parks; fence = gen; the FTL takes no more
+   pollers: fence set --> ack, post no I/O CQE
+   main loop: every poller acked? no --> run again later
+              yes --> keep= write-back, rollback, CSTS = 0
+                      apply record (the cut summary), chunk records
+ a reset, a queue deletion or a cut first --> the park ends, no cut
+```
+
+- The fence is a device boundary. After a poller acks, it posts no I/O
+  CQE until the park ends, and a CQE that waits at the ack is dropped by
+  the cut. A pass that is posting stops before its next CQE. Admin
+  commands still run until the cut. `cfs` uses the same fence.
+- While a command is parked, the FTL thread does no idle work: no idle
+  write-back, idle GC or pSLC fold changes the buffer before the cut.
+- A poller that does not ack for about a million main loop passes ends
+  the wait with one warning. The park then waits for a reset, a queue
+  deletion or a cut.
+- The parked command gets no CQE and writes no `reclaim` record: the
+  cut summary tells of it. Hung commands are reclaimed as at any cut.
+- `keep=PPM` (0 to 1000000, default 0) writes back each buffered page
+  with odds PPM before the rollback. `grain=page` (the default) draws
+  once a page, `grain=lba` once a block, so a page can tear; realize
+  refuses `grain=lba` when `awupf_lbas` is over 1. Realize refuses a
+  `keep=` above 0 with FDP: its write-back skips a blocked page and
+  programs later ones, so a page the draw rolled back could stay. The
+  draws run in buffer order, from a splitmix64 state of the line that
+  starts at `seed=S` (default 0) and goes on from cut to cut. The same
+  file and the same buffer give the same pages.
+- A kept page with a `wb-fail` mark fails its write-back, as at a PLP
+  write-back. A kept page that finds no free line stays volatile. Both
+  count as rolled back. With working `plp` the buffer is empty at the
+  rollback, so `keep=` changes nothing.
+- A lie page that loses a block counts in `x-fault-lie-lost` and in
+  `rolled_back_lie_pages`.
+- A `power-loss` line needs `power_loss=on`; realize refuses it, and
+  `keep=`, `grain=` and `seed=`, without it. A time line `power-loss`
+  takes no option and keeps the full rollback.
+- `power-loss` and `hang` on the same command: the earlier line in the
+  file wins. A cut first leaves the `hang` line `superseded`, with no
+  `apply` record.
+- A time line `power-loss` or `simulate-power-loss` also writes a cut
+  summary and its evidence when the file has a command line. Their
+  `origin` is `sched-time` (with the time line in `line`) or `qmp`
+  (`line` 0). They name no command and have no `at`. Such a cut before
+  the BH of a park gives the parked command back with a `reclaim`
+  record, reason `power-cut`; the BH then does nothing.
+- With `durable_at_done`, the evidence names only buffered pages, so a
+  cut that also gave back programs sets `truncated`.
+
+```text
+ buffer at the cut:  p0  p1  p2  p3  p4      keep=400000
+ draws:              K   .   K   .   .
+ result:             p0, p2 written back; p1, p3, p4 rolled back
+ chunk 0  rolled_back  [[1,8,8],[1,24,16]]    (p1; p3 and p4 merged)
+ chunk 1  kept         [[1,0,8],[1,16,8]]
+```
+
+The `apply` record is the cut summary. The evidence follows in up to 8
+`evidence` records, each with up to 8 ranges `[nsid, slba, nlb]` of one
+kind; `rolled_back` chunks come first. The ranges of one kind are
+sorted by `nsid` and `slba`, and ranges that touch or overlap merge.
+So the ranges are not in buffer order: pages leave the buffer
+interleaved, and one file extent still gives one range. A full store
+of one kind merges before it drops a range. A cut that drops a range,
+or has more ranges than the chunks hold, sets `truncated`. The test
+must then call the evidence incomplete.
+
+| Field | Record | Meaning |
+| --- | --- | --- |
+| `at` | summary | `pre` |
+| `rolled_back_pages` | summary | buffered pages with a block rolled back |
+| `rolled_back_lie_pages` | summary | of those, the pages a lie called durable |
+| `kept_pages` | summary | pages written back, whole or in part; a torn page counts here and above |
+| `ranges` | summary | the ranges of both kinds after merges, plus those dropped |
+| `chunks` | both | the chunk records of the cut |
+| `truncated` | summary | a range was dropped, or the chunks do not hold every range |
+| `cqe_publish_boundary` | summary | I/O CQEs the controller posted since realize, up to the cut; whether the host read them is not known |
+| `chunk` | chunk | its index, from 0; `cause` names the summary |
+| `kind` | chunk | `rolled_back` or `kept` |
+| `r` | chunk | the ranges; QMP gives each as `nsid`, `slba` and `nlb` |
+
+```text
+ {"id":12,"cause":11,"origin":"sched-cmd","line":2,"match":1,
+  "action":"power-loss","phase":"apply",...,"outcome":"done",
+  "at":"pre","rolled_back_pages":3,"rolled_back_lie_pages":0,
+  "kept_pages":2,"ranges":4,"chunks":2,"truncated":false,
+  "cqe_publish_boundary":118}
+ {"id":13,"cause":12,...,"phase":"evidence",...,"chunk":0,"chunks":2,
+  "kind":"rolled_back","r":[[1,8,8],[1,24,16]]}
+```
+
+### One-command faults
+
+These actions change one command and nothing after it. Each writes an
+`apply` record once the FTL has run the command; its `cause` is the
+`select` record.
+
+```text
+ FTL step: match --> select record --> FTL call --> FTL status S
+   S is success:   delay       expire time + ms: the CQE posts ms later
+                   read-unc    Unrecovered Read Error, DNR
+                   write-fail  Write Fault
+                   apply record "done"
+   S is an error:  the command keeps S; apply record "no-effect",
+                   reason cmd-failed
+ sdc: the install of the page that holds the block takes the fault
+```
+
+- `delay ms=D` holds the CQE of its command for D ms more, 1 to 600000.
+  The command runs as usual and other commands complete in the
+  meantime. A winning `hang` gives the `delay` no effect, reason `hang`,
+  as no CQE comes.
+- The poller adds the delay after the link, engine and firmware
+  bookings (`pcie_bandwidth_mbps`, `crypto_mbps`, `fw_cores`), so it
+  moves no other command. `nr_model_ns` counts the delay, and the
+  `io_trace` time `t_cqe_ns` shows it.
+- `read-unc` and `write-fail` give the status, the SMART media error
+  count and the Error Information entry that `err_read_unc_ppm` and
+  `err_write_fail_ppm` give, with location `slba` and the first block of
+  the command. The data the command moved stays, as with those
+  properties. They need no `power_loss`. A `write-fail` takes a Write,
+  a FUA Write or a Write Zeroes; a `read-unc` takes a Read.
+- `read-unc` and `write-fail` take no draw of `err_read_unc_ppm` or
+  `err_write_fail_ppm`, so a line leaves those faults on the same
+  commands. A command that one of them failed first has no effect,
+  reason `cmd-failed`, and gets no `prop` record.
+- The failure check uses the status the FTL gave, before any line of
+  the step changed it. So a `delay` beside a `write-fail` still applies.
+- `sdc kind=K` puts fault K (`flip`, `lost` or `misdirect`, as
+  `sdc_kind`) on block `lba=L` of its Write, or on the first block of
+  the Write with no `lba=`. It needs `sdc=on`, so the FTL thread
+  installs each page of the Write. The draws of `sdc_ppm` and the `x-sdc`
+  slot run for each install as without the line, then the install that
+  holds the block takes K in place of their result. So every later
+  fault of `sdc_ppm` stays where it was.
+- When the draws gave that install a fault, a second record names it:
+  origin `prop`, outcome `superseded`, its own `sdc_kind` and `sdc_lba`,
+  and `cause` the `apply` record.
+- `sdc_lba` names one block. A `flip` spoils that block only. A `lost`
+  or `misdirect` fault spoils each block of the page install that holds
+  it, and `misdirect` also the page after it.
+- An `sdc` line with `lba=` outside the Write has no effect, reason
+  `outside`, at the selection. An `sdc` whose Write fails before it
+  installs the block has no effect, reason `cmd-failed`. One that
+  installed the block is `done`, even if the Write fails later: the
+  stored bytes are wrong. Realize refuses `sdc` with FDP, whose write
+  path installs no page through the draws.
+
+| Action | `apply` outcome | Fields |
+| --- | --- | --- |
+| `delay` | `done`, or `no-effect` | `ms` |
+| `read-unc` | `done`, or `no-effect` | `status` 17025 (4281h) |
+| `write-fail` | `done`, or `no-effect` | `status` 640 (280h) |
+| `sdc` | `done`, or `no-effect` | `sdc_kind`, `sdc_lba` (QMP: `sdc-kind`, `sdc-lba`) |
+
+```text
+ {"id":2,"cause":1,"origin":"sched-cmd","line":1,"match":2,
+  "action":"delay","phase":"apply","step":4,"nsid":1,"sqid":1,
+  "cid":3,"opc":1,"fua":false,"slba":8,"nlb":8,"outcome":"done",
+  "ms":2000}
+```
+
+### Fault records
+
+Each command that a command line selects writes one record per line
+that selected it, in file order. A record tells what the line did with
+the command. It is an observation, never an instruction to replay. The
+records go to a ring of `events_max_faults` slots (1 to 65536, default
+4096). A record has 208 bytes and a slot 216, with its sequence word.
+Realize allocates the ring only for a file with a command line.
+
+```text
+ FTL thread                        ring       readers
+ ----------                        ----       -------
+ step++ (each command)
+ match --> one record per line --> slot  --> query-femu-events "faults"
+           id = next id (always)         \-> writer thread (events_log):
+                                             write one JSON line, then
+                                             free the slot
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | from 1; each record takes one, stored or dropped |
+| `origin` | `sched-cmd`: a command line; `sched-time` or `qmp`: a cut summary and its evidence; `prop`: an `sdc_ppm` or `x-sdc` fault that an `sdc` line replaced |
+| `line`, `match` | the line, and its matches so far, this one too |
+| `action`, `phase` | the action of the line; `select`, or `apply` for what came of a `delay`, `read-unc`, `write-fail`, `sdc`, lie, `wb-fail`, `hang`, `cfs` or `power-loss`; `fail`, `report` and `supersede` for a `wb-fail` mark; `reclaim` for a held command that went back; `evidence` for a chunk of a cut |
+| `step` | commands the FTL thread took so far, this one too |
+| `nsid`, `sqid`, `cid`, `opc`, `fua`, `slba`, `nlb` | the command as the host sent it; `slba` and `nlb` are 0 for a Flush |
+| `outcome` | `selected`, `superseded` or `no-effect`; `done` for an `apply` record; `superseded` for a `prop` record; `marked`, `unc`, `old` and `reported` for `wb-fail`; `reclaimed` for a `reclaim` record |
+| `reason` | for `no-effect`: `fua`, `pre` or `hang`; for a lie also `plp`, `atomic`, `no-buffer`, `cmd-failed` or `durable`; for `wb-fail` also `slots-full` and `marked`; `cmd-failed` for `delay`, `read-unc`, `write-fail` and `sdc`; `outside` for `sdc`; `not-modelled` for `ana=` and `slow=`; for `reclaimed`: the path |
+| `buffered_at_flush_lie`, `lie_pages` | for a `done` lie: the pages it left volatile (QMP: `buffered-at-flush-lie`, `lie-pages`) |
+| `cause` | the id of the parent record: an `apply` record names its `select` record |
+| `status` | the status a `fail` or `report` record carries, the withheld status of a `hang`, or the status a `done` `read-unc` or `write-fail` gave; absent for none |
+| `ms`, `sdc_kind`, `sdc_lba` | see [one-command faults](#one-command-faults) |
+| `slot`, `pages`, `lba_mask`, `lost`, `found` | `wb-fail` only, see [write-back failures](#write-back-failures) (QMP: `lba-mask`) |
+
+```text
+ {"id":3,"origin":"sched-cmd","line":2,"match":2,"action":"wb-fail",
+  "phase":"select","step":3,"nsid":1,"sqid":1,"cid":5,"opc":1,
+  "fua":false,"slba":0,"nlb":1,"outcome":"superseded"}
+```
+
+The ring has two overflow rules. Neither is silent.
+
+| `events_log` | Ring | When it is full |
+| --- | --- | --- |
+| unset | the last `events_max_faults` records | the oldest gives way; `overwritten` counts it |
+| a host file | the records not yet written | the new record is dropped; `dropped` counts it, `dropped-ids` names the first 16 id ranges |
+
+- `query-femu-events` adds `step`, `faults`, `last-id`, `dropped`,
+  `dropped-ids`, `overwritten` and `log-error` for a file with a command
+  line. A file of time lines only has none of them, and the FTL thread
+  counts no step for it. `faults` gives at most the newest 4096 records;
+  `events_log` keeps them all.
+- Ids come from their own counter. A dropped record leaves a gap that
+  `dropped-ids` names, and a later child record can still name it.
+- `events_log` needs a command line in `events_file`. Realize opens the
+  file write-only to append. It takes only a regular file, `/dev/null`
+  or `/dev/full`, and refuses:
+  - a FIFO, a socket, a directory or another device: a FIFO with no
+    reader would stall the writer;
+  - a link to nothing;
+  - a regular file that a `persist_file`, `pel_file`, `io_trace` or
+    `events_log` of a device uses, or the device's own `events_file`,
+    by an alias or a hard link too; several devices may share
+    `/dev/null` or `/dev/full`;
+  - a file whose last line has no newline: the next record would join
+    that partial line. A file that the QEMU user cannot read skips this
+    check.
+- A later device refuses a `pel_file` or `persist_file` on a live
+  `events_log`, and `femu-save-data` refuses it as a target. Their save
+  by rename would replace the log.
+- A thread of its own writes the file, so a slow file never holds the
+  main loop. It frees a slot only after it writes its line. A write
+  error stops the file, not the run: later records free their slots
+  unwritten, `log-error` says why, and QEMU reports the first error.
+- Unplug and QEMU exit stop the writer after it writes what the ring
+  holds at that time. QEMU then reports the records that did not reach
+  the file: the dropped ones, the ones freed after a write error, and
+  any that came later. A close error is reported too. A realize that
+  fails after the writer started also stops it. Exit waits for the
+  writer, so a file that stalls also stalls the exit.
+- The FTL thread, the pollers (`hang`) and the main loop (`wb-fail`,
+  `cfs`, a reclaim) write records under one lock. The query takes no
+  lock. A record moves as 64-bit atomic words between two reads of
+  the slot's sequence word, so a read skips a record that the producer
+  replaces during the copy.
+- Two runs with equal input (file, seeds and command stream) make equal
+  selections. Their `events_log` files are equal only when neither run
+  loses a record: a full ring drops by timing, and a host error stops a
+  file. With a different seed, the selections first differ at the match
+  where one draw is below PPM and the other is not; a different draw on
+  the same side changes nothing. The qtest `fsched-replay` checks both
+  with no record lost.
+- The qtest property `x-fault-log-hold` stops the `events_log` writer, so
+  a test can fill the ring.
 
 ## A slow die (die_slow)
 

@@ -3,12 +3,12 @@ title: "Flexible Data Placement (FDP)"
 description: "Flexible Data Placement lets the host tell the SSD which writes belong together. The device groups its NAND into reclaim units and offers a few reclaim unit..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/features/fdp.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/features/fdp.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/features/fdp.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/features/fdp.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/features/fdp.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/features/fdp.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -83,7 +83,9 @@ Properties: [Flexible Data Placement](../reference/properties.md#flexible-data-p
   what is left once each handle has a unit open, each Persistently Isolated
   handle one to collect into, and forced GC its free units (at least one
   unless `gc_thres_pcent_high` is 100);
-  a larger `devsz_mb` is refused. See
+  a larger `devsz_mb` is refused. With `op_pcent`, forced GC keeps at
+  least `fdp.nruh` units. With `gc_thres_base=spare` the group must leave
+  2 more spare units; `auto` keeps the raw levels instead and warns. See
   [the reserve](../design/fdp.md#configuration).
 - `fdp.nrg`: reclaim groups (default 1, at most 128). With BlackBox each
   group is a set of dies; see [Reclaim groups](#reclaim-groups).

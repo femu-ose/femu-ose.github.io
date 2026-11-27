@@ -3,12 +3,12 @@ title: "Lab 2: hot and cold data"
 description: "and you predict for which workloads that lowers the WAF. You then see why a victim policy that looks at age helps only after the separation."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/labs/lab2-hot-and-cold.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/labs/lab2-hot-and-cold.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/labs/lab2-hot-and-cold.md`](https://github.com/MoatLab/FEMU/blob/914d9340dc421886b76167c1364b8fd7375a426a/hw/femu/docs/labs/lab2-hot-and-cold.md) at FEMU `914d9340d` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/labs/lab2-hot-and-cold.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/labs/lab2-hot-and-cold.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -64,15 +64,15 @@ The workloads, each 4 KiB random writes:
 Start QEMU with the command line of
 [tutorial 01, step 2](../tutorials/01-first-ssd.md#2-start-the-guest-on-the-host),
 with one of these `-device` lines in place of its own. All three keep
-`op_pcent=25` and `gc_thres_pcent=95`, so GC runs in the background
-regime of lab 1.
+`op_pcent=25`, `gc_thres_pcent=95` and `gc_thres_base=raw`, so GC runs in
+the background regime of lab 1.
 
 ```
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=95
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=95,gc_thres_base=raw
 
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=95,hot_cold_sep=on
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=95,hot_cold_sep=on,gc_thres_base=raw
 
--device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=95,gc_policy=cost-benefit,hot_cold_sep=on
+-device femu,femu_mode=1,nchs=4,luns_per_ch=4,blks_per_pl=128,op_pcent=25,gc_thres_pcent=95,gc_policy=cost-benefit,hot_cold_sep=on,gc_thres_base=raw
 ```
 
 The runs, one QEMU start each:
