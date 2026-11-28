@@ -3,12 +3,12 @@ title: "KV value packing"
 description: "A key-value namespace packs small values into shared NAND pages, as real KV-SSDs do. PinK (Im et al., USENIX ATC '20) appends values to a value log. The..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/features/kv-value-packing.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/features/kv-value-packing.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/features/kv-value-packing.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/features/kv-value-packing.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/features/kv-value-packing.md`](https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/features/kv-value-packing.md) at FEMU `ab7f849fc` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -150,6 +150,10 @@ changes only the NAND load, the space and the counters.
 - A full line can hold dead records. Thus full lines are victims too.
 - The GC page is programmed before the victim is erased. A moved value
   is never only in DRAM.
+- With `fw_gc_page_ns` above 0, each GC page program takes one GC
+  firmware slot, after the reads of all its sources. The firmware work of
+  each value is part of that one slot. A GC page whose values all went
+  stale is still programmed, so it takes a slot too.
 
 ## Counters
 

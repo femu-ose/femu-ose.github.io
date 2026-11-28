@@ -3,12 +3,12 @@ title: "Recipe: LLM KV-cache offload on a raw namespace with FDP"
 description: "An inference server keeps the key-value cache of a session, so that a later request does not compute the prompt again. The cache of many sessions does not..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/recipes/kv-cache-offload.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/recipes/kv-cache-offload.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/recipes/kv-cache-offload.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/recipes/kv-cache-offload.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/recipes/kv-cache-offload.md`](https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/recipes/kv-cache-offload.md) at FEMU `ab7f849fc` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 

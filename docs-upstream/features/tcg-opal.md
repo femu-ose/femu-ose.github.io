@@ -3,12 +3,12 @@ title: "TCG Opal self-encrypting drive (x-opal)"
 description: "x-opal=on makes FEMU answer as a TCG Opal 2 drive. The guest sends TCG commands with NVMe Security Send (81h) and Security Receive (82h). The feature is..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/features/tcg-opal.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/features/tcg-opal.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/features/tcg-opal.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/features/tcg-opal.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/features/tcg-opal.md`](https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/features/tcg-opal.md) at FEMU `ab7f849fc` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 

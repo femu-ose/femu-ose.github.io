@@ -3,12 +3,12 @@ title: "LSM-tree key index for KV namespaces"
 description: "A key-value namespace keeps a device index from each key to the place of its value. By default this index is an open-addressed hash in device DRAM. With..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/features/kv-lsm-index.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/features/kv-lsm-index.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/features/kv-lsm-index.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/features/kv-lsm-index.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/features/kv-lsm-index.md`](https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/features/kv-lsm-index.md) at FEMU `ab7f849fc` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -170,6 +170,13 @@ paper), it collects one victim line at a time:
 4. A moved key with its record in an unpinned level goes back into the
    memtable. Its merges wait for the moves.
 5. The victim is erased.
+
+With `fw_gc_page_ns` above 0, each moved value page and each moved meta
+page takes one GC firmware slot between its read and its program. LSM
+merges take no slot: a merge reads N pages and writes M new ones, so no
+output page is a copy of one input page. That is index work, as a DFTL
+publish is. The merges of the reinserted keys wait for the moves, so they
+also start after the slots.
 
 A meta line moves its valid meta pages, and the level list follows them.
 The Store that runs the collection waits for it. GC ends when the free

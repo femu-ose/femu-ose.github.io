@@ -3,12 +3,12 @@ title: "Parameter manual"
 description: "This manual explains how to configure an emulated device: the ways a parameter reaches FEMU, then every group of parameters by component, with what each one..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/reference/parameter-manual.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/reference/parameter-manual.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/parameter-manual.md`](https://github.com/MoatLab/FEMU/blob/6dfb9ab596fa55618f14a5ea63c5b6b01e88f88e/hw/femu/docs/reference/parameter-manual.md) at FEMU `6dfb9ab59` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/parameter-manual.md`](https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/reference/parameter-manual.md) at FEMU `ab7f849fc` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -457,7 +457,7 @@ Applies to bbssd, CSD and KV unless noted. Reference:
 | `gc_pace` | on/off | off (default); the settings `blk_pe_limit` refuses are refused too | paced collection: the victim is copied in step with host writes, V0 / (pages per line - V0) copies per host page, instead of in one pass; log page C0h offsets 224, 232 and 240 count it |
 | `gc_copyback` | on/off | off (default); bbssd, CSD and FDP, not KV; refused with `gc_pace`, `pe_suspend`, `cxl_ssd`, `namespace_modes`, `ns_mgmt`, shared namespaces and the hybrid and fast mappings | collection moves a page on its die when the destination shares its channel, LUN and plane; the walk takes victim pages in the order of the destination dies; saves the channel data phases. A copyback skips ECC: on a real SSD its bit errors are not corrected and can add up. FEMU models no bit errors, so only timing changes; pages with extra ECC time and refresh moves stay off-chip for that reason. Log page C0h offset 248 counts it |
 | `gc_erase_order` | on/off | on (default); bbssd, CSD and FDP, and hybrid or fast merges; KV always books the order | a collection copy programs when its read ends, and a victim line erases after its latest copy program ends; with `pe_suspend` or `read_prio` a read waits for the source program and for the copy program instead of moving them. off restores the old timing of each path (a DFTL translation page copy still programs after its read); page accounting is the same, but a time-based victim choice (cost-benefit, retention, idle maintenance) can pick other victims |
-| `fw_gc_page_ns` | ns | 0 (default, none); bbssd, CSD and FDP, not KV; refused with `gc_erase_order=off`, `pe_suspend`, `cxl_ssd`, `namespace_modes`, `ns_mgmt`, shared namespaces, the hybrid and fast mappings and the pSLC tier | controller firmware time of each page move of GC, read reclaim, refresh, wear levelling and translation page moves. One GC firmware line per FTL, apart from `fw_cores`: a move takes one slot after its read, and its program starts when the slot ends. A copyback takes its slot first. The host sees the time only through the LUNs that the programs occupy. Log page C0h offsets 336 and 344 count the slots and their time |
+| `fw_gc_page_ns` | ns | 0 (default, none); bbssd, CSD, FDP and KV; refused with `gc_erase_order=off`, `pe_suspend`, `cxl_ssd`, `namespace_modes`, `ns_mgmt`, shared namespaces, and `read_prio` in KV mode | controller firmware time of each page move of GC, read reclaim, refresh, wear levelling, translation page moves, hybrid and FAST merge copies, pSLC tier folds and KV collection. LSM merges take none. With a value above 0 a merge returns its latest copy program end, not the sum of its copies. One GC firmware line per FTL, apart from `fw_cores`: a move takes one slot after its read, and its program starts when the slot ends. A copyback takes its slot first. The host sees the time only through the LUNs that the programs occupy. Log page C0h offsets 336 and 344 count the slots and their time |
 | `age_scale` | factor | 1 (default) or more | data ages this many times faster than wall time for `retention_limit_sec` and `ecc_retention_sec`; I/O timing and collection order do not change |
 
 Interactions: faults come at a fixed period, so a run repeats exactly.
