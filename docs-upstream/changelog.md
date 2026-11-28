@@ -3,12 +3,12 @@ title: "Changelog"
 description: "User-visible changes to FEMU. Each entry names the commits it comes from; git show <hash> has the details."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/CHANGELOG.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/8741f2935c05cb26b030cf7ad635c051477feefc/hw/femu/docs/CHANGELOG.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/CHANGELOG.md`](https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/CHANGELOG.md) at FEMU `ab7f849fc` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/CHANGELOG.md`](https://github.com/MoatLab/FEMU/blob/8741f2935c05cb26b030cf7ad635c051477feefc/hw/femu/docs/CHANGELOG.md) at FEMU `8741f2935` (2026-11-28), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 

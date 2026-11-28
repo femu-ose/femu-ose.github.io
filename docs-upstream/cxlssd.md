@@ -3,12 +3,12 @@ title: "CXL SSD design"
 description: "The opt-in femu-cxl-ssd device subclasses QEMU's CXL Type-3 device. It takes an ordinary volatile memory backend, preserving standard decoder translation,..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/cxlssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/8741f2935c05cb26b030cf7ad635c051477feefc/hw/femu/docs/cxlssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/cxlssd.md`](https://github.com/MoatLab/FEMU/blob/ab7f849fc2fe22bbdd57940a032202b5ed5902f0/hw/femu/docs/cxlssd.md) at FEMU `ab7f849fc` (2026-11-27), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/cxlssd.md`](https://github.com/MoatLab/FEMU/blob/8741f2935c05cb26b030cf7ad635c051477feefc/hw/femu/docs/cxlssd.md) at FEMU `8741f2935` (2026-11-28), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
