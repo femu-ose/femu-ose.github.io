@@ -44,6 +44,41 @@ artifact and configuration when reproducing its experiments.
 emulation latency against FEMU in §4.2. It is a separate virtual-device system.
 The comparison uses the versions and configurations stated in that paper.
 
+## Open-source projects built on FEMU
+
+These third-party projects ship FEMU code: a copy of FEMU, a FEMU
+subfolder, or patches to FEMU files. Each project uses its own FEMU
+revision. On November 28, 2026, the website maintainers checked each row:
+
+- the repository is public and holds FEMU code;
+- the paper, its authors' page or the repository README names the repository;
+- the publisher's record gives the venue and year.
+
+A row does not mean that the FEMU maintainers endorse, review or support
+the project. Each description comes from the project's README or paper.
+
+| Project | Paper | What the project provides |
+| --- | --- | --- |
+| [adslabcuhk/zapraid](https://github.com/adslabcuhk/zapraid) | [The Design and Implementation of a High-Performance Log-Structured RAID System for ZNS SSDs](https://doi.org/10.1145/3796495) (TOS '26) | FEMU files for RAID over ZNS with Zone Append; extends the APSys '23 version below |
+| [cs-qyzhang/CEMU](https://github.com/cs-qyzhang/CEMU) | [CEMU](https://doi.org/10.1145/3779212.3790137) (ASPLOS '26) | Full-system emulation of computational storage |
+| [chanyoung/kvemu](https://github.com/chanyoung/kvemu) | [AnyKey](https://doi.org/10.1145/3669940.3707279) (ASPLOS '25) | A key-value SSD emulator with AnyKey and PinK backends |
+| [yingjia-wang/CCZNS](https://github.com/yingjia-wang/CCZNS) | [CCZNS](https://doi.org/10.1109/hpca61900.2025.00053) (HPCA '25) | In-storage compression on ZNS |
+| [yingjia-wang/ZnH2](https://github.com/yingjia-wang/ZnH2) | [ZnH2](https://doi.org/10.1145/3676536.3676653) (ICCAD '24) | Host-managed heterogeneous zones on ZNS |
+| [stonet-research/confznsplusplus](https://github.com/stonet-research/confznsplusplus) | [ConfZNS++](https://doi.org/10.1145/3688351.3689160) (SYSTOR '24) | Models of ZNS management operations and zone mapping |
+| [astlxmu/LearnedFTL](https://github.com/astlxmu/LearnedFTL) | [LearnedFTL](https://doi.org/10.1109/HPCA57654.2024.00054) (HPCA '24) | A learned page-level FTL |
+| [ChaseLab-PKU/ScalaAFA](https://github.com/ChaseLab-PKU/ScalaAFA) | [ScalaAFA](https://www.usenix.org/conference/atc24/presentation/yi-shushu) (ATC '24) | Device support for a user-space all-flash array |
+| [ChaseLab-PKU/ScalaCache](https://github.com/ChaseLab-PKU/ScalaCache) | [ScalaCache](https://www.usenix.org/conference/atc24/presentation/peng) (ATC '24) | Device support for a user-space page cache |
+| [DKU-StarLab/ConfZNS](https://github.com/DKU-StarLab/ConfZNS) | [ConfZNS](https://doi.org/10.1145/3579370.3594772) (SYSTOR '23) | A ZNS SSD emulator with configurable geometry, timing and zone mapping |
+| [fallfish/zapraid](https://github.com/fallfish/zapraid) | [ZapRAID](https://doi.org/10.1145/3609510.3609810) (APSys '23) | FEMU source and a FEMU patch for RAID over ZNS with Zone Append |
+| [simbricks/femu](https://github.com/simbricks/femu) | [SimBricks](https://doi.org/10.1145/3544216.3544253) (SIGCOMM '22) | The FEMU device as a SimBricks component |
+| [eslab-skku/ZNSplus](https://github.com/eslab-skku/ZNSplus) | [ZNS+](https://www.usenix.org/conference/osdi21/presentation/han) (OSDI '21) | In-storage zone compaction for ZNS |
+| [YoonaKim95/hmb_enabled_FEMU](https://github.com/YoonaKim95/hmb_enabled_FEMU) | no paper listed | NVMe Host Memory Buffer support |
+
+To add a project, open an issue on the
+[FEMU issue tracker](https://github.com/MoatLab/FEMU/issues/new?title=Project%3A%20)
+titled "Project: " followed by the project name. Give the repository link
+and, if there is one, the paper.
+
 ## All papers on the FEMU wiki
 
 The upstream README points to the wiki page
