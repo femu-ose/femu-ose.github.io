@@ -3,12 +3,12 @@ title: "FEMU architecture"
 description: "FEMU is QEMU with a set of emulated storage devices under hw/femu/. This page describes those devices as a stack of layers, from what the guest sees down to..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/8741f2935c05cb26b030cf7ad635c051477feefc/hw/femu/docs/concepts/architecture.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/0fd162942247799339d57bdedfdf4cdd7b96929b/hw/femu/docs/concepts/architecture.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/concepts/architecture.md`](https://github.com/MoatLab/FEMU/blob/8741f2935c05cb26b030cf7ad635c051477feefc/hw/femu/docs/concepts/architecture.md) at FEMU `8741f2935` (2026-11-28), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/concepts/architecture.md`](https://github.com/MoatLab/FEMU/blob/0fd162942247799339d57bdedfdf4cdd7b96929b/hw/femu/docs/concepts/architecture.md) at FEMU `0fd162942` (2026-12-01), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
