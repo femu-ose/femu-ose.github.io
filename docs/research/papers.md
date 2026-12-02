@@ -69,6 +69,7 @@ the project. Each description comes from the project's README or paper.
 | [ChaseLab-PKU/ScalaAFA](https://github.com/ChaseLab-PKU/ScalaAFA) | [ScalaAFA](https://www.usenix.org/conference/atc24/presentation/yi-shushu) (ATC '24) | Device support for a user-space all-flash array |
 | [ChaseLab-PKU/ScalaCache](https://github.com/ChaseLab-PKU/ScalaCache) | [ScalaCache](https://www.usenix.org/conference/atc24/presentation/peng) (ATC '24) | Device support for a user-space page cache |
 | [DKU-StarLab/ConfZNS](https://github.com/DKU-StarLab/ConfZNS) | [ConfZNS](https://doi.org/10.1145/3579370.3594772) (SYSTOR '23) | A ZNS SSD emulator with configurable geometry, timing and zone mapping |
+| [DKU-StarLab/ACE-analog-cell-emulator](https://github.com/DKU-StarLab/ACE-analog-cell-emulator) | [ACE](https://doi.org/10.1109/dsn-s58398.2023.00021) (DSN '23 supplemental volume) | Flash read errors from modeled threshold voltage distributions that move with P/E cycles, retention time and read count |
 | [fallfish/zapraid](https://github.com/fallfish/zapraid) | [ZapRAID](https://doi.org/10.1145/3609510.3609810) (APSys '23) | FEMU source and a FEMU patch for RAID over ZNS with Zone Append |
 | [simbricks/femu](https://github.com/simbricks/femu) | [SimBricks](https://doi.org/10.1145/3544216.3544253) (SIGCOMM '22) | The FEMU device as a SimBricks component |
 | [eslab-skku/ZNSplus](https://github.com/eslab-skku/ZNSplus) | [ZNS+](https://www.usenix.org/conference/osdi21/presentation/han) (OSDI '21) | In-storage zone compaction for ZNS |

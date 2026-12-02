@@ -3,12 +3,12 @@ title: "CXL SSD design"
 description: "The opt-in femu-cxl-ssd device subclasses QEMU's CXL Type-3 device. It takes an ordinary volatile memory backend, preserving standard decoder translation,..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/0fd162942247799339d57bdedfdf4cdd7b96929b/hw/femu/docs/cxlssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/cxlssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/cxlssd.md`](https://github.com/MoatLab/FEMU/blob/0fd162942247799339d57bdedfdf4cdd7b96929b/hw/femu/docs/cxlssd.md) at FEMU `0fd162942` (2026-12-01), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/cxlssd.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/cxlssd.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -902,7 +902,7 @@ footprint much larger than the cache, and next victims that are mapped and
 not protected, FIFO evictions take about 2 / `cylon-revoke-batch` flushes
 each.
 
-The default is 64 from a d760 sweep (Redis-style random reads, version 2,
+The default is 64 from a sweep on a test host (Redis-style random reads, version 2,
 the CXL lock without the BQL, two boots each). At 16, 32 and 64 pages, 8
 vCPUs reached 98.5k, 104.2k and 111.7k operations per second, and 16 vCPUs
 98.7k, 101.6k and 104.1k. Flushes per eviction were 0.126, 0.063 and

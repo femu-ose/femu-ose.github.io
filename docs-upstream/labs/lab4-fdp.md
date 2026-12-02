@@ -3,12 +3,12 @@ title: "Lab 4: when placement pays"
 description: "the WAF, and when the GC rules hide its effect. You compare a device with no FDP and a device with FDP on three geometries. You then form a hypothesis for a..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/0fd162942247799339d57bdedfdf4cdd7b96929b/hw/femu/docs/labs/lab4-fdp.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/labs/lab4-fdp.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/labs/lab4-fdp.md`](https://github.com/MoatLab/FEMU/blob/0fd162942247799339d57bdedfdf4cdd7b96929b/hw/femu/docs/labs/lab4-fdp.md) at FEMU `0fd162942` (2026-12-01), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/labs/lab4-fdp.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/labs/lab4-fdp.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -30,12 +30,12 @@ which this lab needs.
 
 An earlier FEMU study ran a cache workload of two tenants on a raw
 namespace. It ran each device with and without FDP placement. The
-results, on the d760 host in November 2026:
+results, on a test host in November 2026:
 
 ```
  device                                       no FDP   FDP     source
  fill at the background threshold (75%)       7.756    7.764   runs of 2026-11-19
- fill at 50% of the NAND, default thresholds  1.748    1.230   d760 runs 398d, 398c
+ fill at 50% of the NAND, default thresholds  1.748    1.230   runs of 2026-11
 ```
 
 At the threshold, placement changed nothing. The background pass took
