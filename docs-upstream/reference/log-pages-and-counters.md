@@ -3,12 +3,12 @@ title: "Log pages and counters"
 description: "How to read FEMU's own counters from the guest. Device properties are in properties.md, and the counters of femu-cxl-ssd are QOM properties listed in..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/reference/log-pages-and-counters.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/log-pages-and-counters.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/log-pages-and-counters.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/reference/log-pages-and-counters.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/log-pages-and-counters.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/log-pages-and-counters.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -91,7 +91,11 @@ own media counters, little-endian at these offsets (`FemuStatsLog` in
 Bytes 4-7 and 496-511 are reserved and read as zero. The counters are summed
 over the controller's bbssd, CSD and KV namespaces (the block read count is the
 largest of them); other modes leave them zero. The write amplification factor
-stays zero until the host has written a page.
+stays zero until the host has written a page. The controller sums the
+program counts and scales the ratio in 128 bits before dividing. A result
+above the 32-bit field's limit reports 0xffffffff. QMP uses the same
+program counts for the device ratio. Namespace ratios on a shared FTL
+include only the data programs and relocations attributed to that namespace.
 Bytes 8 and 24 are equal when no write buffer is configured; a buffer that
 absorbs repeated writes to one page makes the factor drop below 1.
 For bbssd, CSD and FDP, offset 24 counts host pages only. The data pages

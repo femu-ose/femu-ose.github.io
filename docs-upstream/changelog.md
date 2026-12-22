@@ -3,12 +3,12 @@ title: "Changelog"
 description: "User-visible changes to FEMU. Each entry names the commits it comes from; git show <hash> has the details."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/CHANGELOG.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/CHANGELOG.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/CHANGELOG.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/CHANGELOG.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/CHANGELOG.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/CHANGELOG.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -25,8 +25,9 @@ listed one by one.
 
 ### QEMU base
 
+- The FEMU configs of QEMU's generic fuzzer moved from `tests/qtest/fuzz/generic_fuzz_configs.h` to `hw/femu/tests/fuzz/femu-generic-fuzz.sh`, so FEMU changes 27 QEMU files. Run `femu-generic-fuzz.sh TARGET ./qemu-fuzz-x86_64` in place of `--fuzz-target=generic-fuzz-femu-TARGET`.
 - The guest boot test also boots an FDP device. A write placed on handle 1 must reach only that handle. On ZNS it writes zone 1 to its capacity and checks that the zone is Full.
-- FEMU now builds on QEMU 11.1.3. FEMU changes 28 QEMU files; [QEMU base](development/qemu-base.md) lists each one. QEMU 11.1 maps CXL decoders directly into the window, which skips the femu-cxl-ssd model, so FEMU turns that mapping off. An old checkout needs `python/qemu/qmp/` removed and a new build directory.
+- FEMU now builds on QEMU 11.1.3. The initial port changed 28 QEMU files. [QEMU base](development/qemu-base.md) lists the current set. QEMU 11.1 maps CXL decoders directly into the window, which skips the femu-cxl-ssd model, so FEMU turns that mapping off. An old checkout needs `python/qemu/qmp/` removed and a new build directory.
 - FEMU now builds on QEMU 10.1.0 instead of 9.0.1, with device registration moved to the current QEMU APIs ([eafddfdd0](https://github.com/MoatLab/FEMU/commit/eafddfdd0)).
 - Two QEMU TCG fixes are carried from upstream QEMU. Without them a vCPU could resolve a stale memory section after a device was unplugged and stop QEMU with an assertion ([ef516ed58](https://github.com/MoatLab/FEMU/commit/ef516ed58), [c66409e3b](https://github.com/MoatLab/FEMU/commit/c66409e3b)).
 - Two QEMU CXL fixes are carried: the background command timer is freed with its CCI, and a CXL Type 3 device releases its mapped backends when realize fails ([43040a04c](https://github.com/MoatLab/FEMU/commit/43040a04c), [6153becf8](https://github.com/MoatLab/FEMU/commit/6153becf8)).
@@ -51,6 +52,17 @@ listed one by one.
 - A device that copies into `femu-cxl-ssd` memory from its own MMIO handler or bottom half, such as QEMU's NVMe controller when the guest page cache is on the CXL node, no longer loses doorbell writes. The copy used to release the BQL while that device's re-entrancy guard was engaged, so a vCPU's doorbell write was refused ("Blocked re-entrant IO on MemoryRegion: nvme") and the guest timed out. Such copies, and NIC receive copies, now complete without releasing the BQL and queue their media time instead, without waiting for a garbage collection in progress, and the FTL worker still lets waiting accesses in between them; new counters `dma-accesses`, `dma-media-ops` and `dma-media-time-ns`. Devices that run in an IOThread are not covered. `nand-idle-ns` stays above 0 while these operations are queued.
 - The `femu-cxl-ssd` FTL worker wakes only the access whose request it finished, instead of every waiting access. On a `der=cylon` test with 8 and 16 vCPUs doing random reads that all miss a 256-page cache, throughput rose about 40% (65k to 91k and 70k to 98k accesses/s), because waiters no longer wake for other requests.
 - `der=cylon` also accepts slot tables that the host kernel maps as refcounted pages (`mm` in `/proc/self/smaps`), not only as raw PFNs (`pf`). A Cylon kernel that maps them this way can free the tables of a deleted slot once FEMU unmaps them.
+- `cache-policy=adaptive` on `femu-cxl-ssd` balances cache ways across two address ranges (`cache-split-page`) and protects reused pages. It charges `cold-hit-ns` on probationary hits before tier promotion. `media-mbps`, `media-nvme-pct` and `media-borrow` shape shared CXL and NVMe FTL bandwidth and lend idle peer capacity.
+- `live-migration` migrates `femu-cxl-ssd` RAM and adaptive cache state across hosts. With `ftl-precopy`, migration sends a baseline FTL snapshot during pre-copy and transfers only dirty chunks at switchover.
+- `femu-cxl-ssd` adds O(1) per-range victim sub-queues (`range_q`), dirty FTL chunk streaming into `ftl_ram` during live migration pre-copy, and non-destructive live cache re-indexing (`femu_cxl_cache_rehash`).
+- `femu-cxl-ssd` adds CXL 3.1 Dynamic Capacity Device (DCD) mailbox commands (`4800h`–`4803h`) and extent lifecycle management (`dcd-regions`).
+- Opt-in PCIe SR-IOV (`sriov_max_vfs`, `sriov_vq_flexible`, `sriov_vi_flexible`, `sriov_vf_bw_mbps`) exposes a PF and up to 64 VFs sharing the PF's media and FTL, with NVMe Virtualization Management admin commands, per-VF poller and FTL threads serialized on `sriov_ftl_lock`, and PF identity, `mdts` and polling-policy inheritance ([SR-IOV](features/sr-iov.md)).
+- Opt-in QEMU VMState live migration (`migratable=on`) for single-namespace BlackBox controllers migrates backing-store DRAM via dirty-tracked QEMU RAM pre-copy, quiesces and drains in-flight rings at switchover, marks host-mapped CQ/EventIdx pages dirty, refuses switchover while a CQ backlog is non-empty, and validates configuration digest and FTL state with timestamp rebase on load ([live migration](features/live-migration.md)).
+- Opt-in adaptive dataplane polling (`poll_mode=adaptive`) parks idle pollers and the FTL thread on a monotonic futex/event wait with SQ/CQ EventIdx echo and deadline-aware wakeups.
+- High-IOPS dataplane optimizations enabled by default across NoSSD and BBSSD: cached guest-RAM GPA-to-HVA direct 1-or-2 PRP DMA (`hiops_rawmap`, automatically bypassed under `migratable=on`, TCG, vIOMMU, or fuzzing), amortized poller quiesce handshake removing two per-sweep `smp_mb()` barriers in busy mode, skipped per-command clock reads in NoSSD inline mode, and 2 MiB hugetlb / `MADV_HUGEPAGE` backing for the internal DRAM backend.
+- Multi-domain parallel FTL workers (`ftl_workers`) partition disjoint static multi-namespace BBSSD controllers across worker threads, paired with a controller-wide NAND power broker (`device_mw`) and NUMA thread/memory placement (`io_numa_node`, `numa_local_memory`).
+- NVMe core adds 32-bit CRC-32C Guard Protection Information (`pif=1`, `CTRATT.ELBAS`, `CNS 05h`), OCP 2.7 log pages (`C2h`, `C5h`, `C7h`, `C9h`), unified namespace atomic geometry (`nawupf`/`nacwu`), opt-in NVMe Base 2.4 version profile (`nvme_spec_profile=2.4`), ANA Change (`0x0fh` / `0x0303`) transition state, and runtime QOM `io-trace-active` pause/flush/resume.
+- BBSSD, NAND, ZNS, OCSSD, and CSD add zero-copy segmented FTL checkpoints with per-chunk GF(2) CRC-32C combining, ARC ghost-directory read cache (policy 3), min-heap durable retirement with O(1) LPN lookup, CFLRU clean-preferring CMT eviction, timing-free fast preconditioning, idle scheduler deadline caching, version 2 `.nprof` profiles, >512-page 3D NAND wordline pairing, Arrhenius RBER math, parity-split ONFI copyback cursors, asymmetric erase suspend physics with inter-suspend progress guard, staged/ONFI/SCA channel power admission, proactive ECC-retry read-reclaim, dynamic cacheline-aligned OCSSD timelines up to 4,096 dies, CSD per-command `chunk_nlb` staging slices, `ssd-config.sh` `include =` directive, and Perfetto Chrome Trace JSON export in `femu-phases.py`.
 
 #### New modes and data placement
 
@@ -70,6 +82,7 @@ listed one by one.
 - With more than one reclaim group, a write without placement goes to the group with the most free units. Each group must hold the whole namespace, since a host may place all of its data in one. A logical block must be whole NAND pages.
 - Under FDP, a buffered write that finds the write buffer full of pages with no room programs its page at once when its own handle has room, instead of failing with Capacity Exceeded. RUH Update writes back only the held pages of the handles it names.
 - query-femu lists the reclaim groups of an FDP namespace (`groups`) with their dies and free units; `femu-stat.py` and `femu-config-check.py` show them.
+- With FDP, `fdp_wear_scan` samples up to 64 free reclaim units in the group and selects the unit with the fewest erases.
 - Computational Storage Drive mode (`femu_mode=4`) with program load and execute commands, routed through the bbssd FTL ([eb01bb73b](https://github.com/MoatLab/FEMU/commit/eb01bb73b), [50b65ca91](https://github.com/MoatLab/FEMU/commit/50b65ca91)).
 - CSD `nr_cu` and `csf_runtime_scale` now take effect ([202ab7afb](https://github.com/MoatLab/FEMU/commit/202ab7afb)).
 - A CSD runtime shorter than the program's own run on the host cannot be reached, since the completion carries the result; QEMU now warns once when that happens ([b8e8d6b45](https://github.com/MoatLab/FEMU/commit/b8e8d6b45)).
@@ -80,6 +93,7 @@ listed one by one.
 - Opt-in LSM-tree key index for KV namespaces (`kv_index=lsm`), after PinK (ATC '20): a DRAM memtable, levels by `kv_lsm_size_ratio`, `kv_lsm_pinned_levels` held in DRAM. Lookups read a meta page per unpinned level, and merges load the NAND in the background. Value GC puts moved keys back in the memtable, and List returns keys in byte order. The default hash index is unchanged. LSM knobs without `kv_index=lsm`, and `kv_index=lsm` with no KV namespace, are refused.
 - `query-femu` reports the LSM-tree key index of a KV namespace with `kv_index=lsm` in an `lsm` member: the memtable, each level, merges and meta page I/O. `femu-stat.py` and `femu-config-check.py` show it.
 - `query-femu` reports KV value packing in a `pack` member: the open page, packed pages, pad bytes, GC moves of values and the host bytes. `femu-stat.py` prints it, and `femu-config-check.py` shows whether packing is on.
+- With `kv_index=lsm`, `kv_lsm_bloom` keeps sliced Bloom filters that skip negative point lookups and reuse clean slices during compaction. `kv_lsm_cache` holds repeatedly probed index pages in DRAM. `kv_lsm_paced` schedules one compaction step per write or idle interval, and `kv_lsm_admit` paces writes under merge pressure.
 
 #### Namespaces
 
@@ -96,6 +110,7 @@ listed one by one.
 - Metadata interleaved with data (extended LBAs, `extended=1` or Format with MSET) ([ba36f0f68](https://github.com/MoatLab/FEMU/commit/ba36f0f68)).
 - Opt-in protection information formats (`pi=on`), with generation and checking on Read, Write, Verify, Compare, Write Zeroes and Copy ([bb2f3fb06](https://github.com/MoatLab/FEMU/commit/bb2f3fb06), [d1d8e1593](https://github.com/MoatLab/FEMU/commit/d1d8e1593), [617f09c10](https://github.com/MoatLab/FEMU/commit/617f09c10), [1854c1940](https://github.com/MoatLab/FEMU/commit/1854c1940), [f6dc00f46](https://github.com/MoatLab/FEMU/commit/f6dc00f46), [98fcaedea](https://github.com/MoatLab/FEMU/commit/98fcaedea), [8f7382c2a](https://github.com/MoatLab/FEMU/commit/8f7382c2a), [9661e5adb](https://github.com/MoatLab/FEMU/commit/9661e5adb)).
 - Opt-in Streams directive (`streams`, `streams.max`), with stream writes placed on separate bbssd write frontiers ([623637942](https://github.com/MoatLab/FEMU/commit/623637942), [8e7387268](https://github.com/MoatLab/FEMU/commit/8e7387268), [cb459a65b](https://github.com/MoatLab/FEMU/commit/cb459a65b), [e3529d48f](https://github.com/MoatLab/FEMU/commit/e3529d48f)).
+- With `streams=on`, `streams_lru` keeps recently written stream identifiers open when all stream placement slots are full.
 
 #### NVMe commands, features and log pages
 
@@ -130,9 +145,24 @@ listed one by one.
 - TCG Opal groundwork (`x-opal=on`, experimental, off by default): Security Send (81h) and Receive (82h), with OACS bit 0. It answers Level 0 discovery and the protocol list. ComID 1000h has its state machine, STACK_RESET and the Session Manager Properties method. Sessions reach the Admin SP: MSID, SID and PSID, Activate, Revert and transactions, with Block SID and TPER_RESET.
 - TCG Opal locking (`x-opal=on`): the Locking SP has 8 ranges, keys, users, ACEs, MBR control, the MBR table and the DataStore. Read, Write, Write Zeroes, Write Uncorrectable, Compare, Verify, DSM and Copy check the locks and fail with Access Denied. GenKey and a range change erase the LBAs that change owner or key. The MBR shadow serves Reads until MBR Done. Format is refused on a write-locked LBA, and Sanitize while the Locking SP is active. See [TCG Opal](features/tcg-opal.md).
 - Format NVM accepts a cryptographic erase (SES 010b) when `x-opal=on` or `crypto_mbps` is set; FNA bit 2 reports it. The data goes as with a user data erase. With `x-opal`, every range also gets a new key, and so does a Sanitize Crypto Erase.
+- `serial` no longer warns that it has no effect: it sets the subsystem NQN, the OCP hardware component log, and with `x-opal` or `kpio` the MSID and PSID. Identify Controller still reports the serial number FEMU generates.
+- TCG Key Per I/O (`kpio=on`, off by default): the KPIO SP, KMIP 2.1 Import of KEKs and MEK pairs over Security Protocol 03h, Clear MEK, and a key tag (CETYPE 1h) on Read, Write, Write Zeroes, Compare and Verify. A read with another MEK returns other bytes. Copy and Write Uncorrectable are off. Sanitize and Sanitize Namespace fail with Access Denied while the KPIO SP is owned (KPIO 5.9 choice b). Namespace Level 0 (descriptor 040Ah) reports the Managed bit and the key tag count. Up to 4 NoSSD namespaces, one KPIO row each; `kpio_tags` is per namespace. kpio works in a femu-subsys: with `ns_mgmt=off` each controller has its own TPer; with `ns_mgmt=on` one TPer serves every controller of the shared namespaces. kpio with `cxl_ssd` is refused for good, because CXL.mem skips the key checks; a kpio controller beside an unlinked femu-cxl-ssd works. `mem_limit` counts 8 bytes of key id per block. `persist_file` keeps the SP tables, the KEKs and the key id of each block; a load is a Power Cycle, so every key tag starts empty. See [Key Per I/O](features/key-per-io.md).
+- SPDM over PCIe DOE (`spdm_port`, off by default): a DOE capability (Discovery, CMA, Secured CMA, polled) that passes each SPDM data object to an outside responder such as `spdm_responder_emu` over a loopback socket. One deadline (`x-spdm-timeout-ms`) covers each exchange, and a late or bad reply closes the socket for good. An FLR, a machine reset or a power cut sends GET_VERSION to end the responder sessions; CC.EN keeps them. See [SPDM](features/spdm.md).
+- SPDM over NVMe Security Send and Receive (`spdm_trans=nvme`): protocol E8h goes to an outside responder such as SPDM-Utils over the storage binding of DSP0286. OACS bit 0 and protocol 00h list E8h. Realize runs a Discovery and a GET_VERSION on each ConnectionID; a CC.EN reset ends the E8h sessions of each ConnectionID with traffic. See [SPDM](features/spdm.md).
+- After a failed shutdown with CC.EN clear, a function reset no longer leaves a stale fatal status in the NVMe-MI responder.
+- NVMe-MI 2.1 over the in-band tunnel (`nvme_mi`, off by default): NVMe-MI Send (1Dh) and Receive (1Eh) carry Read NVMe-MI Data Structure, the NVM Subsystem and Controller Health Status Polls, Configuration Set and Get for the health change flags, and VPD Read of a 256 byte FRU. Each responder controller keeps its own change flags, and FEMU clears flags only after the reply reaches the host. NVMSR is 01h, OACS bit 6 is set, and logs 05h and 13h list the commands. See [NVMe-MI](features/nvme-mi.md).
 - TCG MEK Multiparty Authorization (`x-opal-mpa=on`, experimental, off by default): 4 AccessConditions with the five MPA methods over HPKE, an ephemeral KEM certificate signed by an identity certificate, and Active and Pending lists on each K_AES_256 row. A range unlocks only while every AC in its list is enabled. See [TCG Opal](features/tcg-opal.md).
+- The controller memory buffer is now RAM, so another FEMU device can read into it or write from it (peer-to-peer DMA). Linux offers it as p2pmem when `cmbsz` sets RDS and WDS and is at least 2 MiB. A queue or doorbell buffer in the CMB is now mapped, not copied once.
+- Multi-poller mode places each poller's sweep state on its own cache line to avoid false sharing. `adaptive_batch` scales submission and completion bursts with queue load and backs off idle pollers. Runtime `grant-bytes` caps payload bytes per submission queue grant.
+- `pcie_fabric` shares a full-duplex PCIe uplink across controllers that use the same fabric ID. `pcie_fabric_mbps` sets the shared uplink rate while `pcie_bandwidth_mbps` models private endpoint contention.
 
 #### ZNS
+
+- Identify now reports a Zone Append limit within a nonzero MDTS.
+  With `zns_zasl_bs=0`, a large MDTS no longer breaks small appends. ([2edcce52d](https://github.com/MoatLab/FEMU/commit/2edcce52d))
+- The optional `femu_zms_cqe` trace event records the zone management
+  action, starting LBA, Select All bit and completion status. Use the
+  queue and command IDs to match it to the existing I/O trace. ([30d5d30e2](https://github.com/MoatLab/FEMU/commit/30d5d30e2))
 
 - Write buffer and FTL for the ZNS SSD, and zone reset charged with erase time ([0326ab489](https://github.com/MoatLab/FEMU/commit/0326ab489), [b3272c013](https://github.com/MoatLab/FEMU/commit/b3272c013)).
 - Configurable zone resource limits (`zns_max_active`, `zns_max_open`) and zone descriptor extension size ([6404dd233](https://github.com/MoatLab/FEMU/commit/6404dd233)).
@@ -150,9 +180,12 @@ listed one by one.
 - Optional zone reset by fill (`zns_reset_by_fill`): a zone reset erases only the blocks that hold programmed pages, so its time and the SMART wear follow the zone's fill. Off by default, so a reset of a non-empty zone still erases every block.
 - Opt-in ZNS read timing by page type (`zns_page_types`) and ECC read time by block wear (`zns_ecc_step_ns`). The page types keep the mean read latency of the flash type.
 - ZNS Reset Zone Recommended (`zns_rzr_sec`, `zns_rrl_sec`, off by default). A zone Full for `zns_rzr_sec` seconds of guest time gets RZR at the next check, and Identify reports RRL. With a nonzero RRL, the controller refreshes the zone itself at the first check once RZR has been set for RRL seconds. It clears RZR, and the zone ages again. RRL 0 means no refresh. Both changes enter the Changed Zone List; a host Reset clears RZR with no event.
+- ZNS allocates zone page mappings on demand and reclaims reset ranges. Zone reset and refresh rotate relative plane mappings in constant time.
 
 #### BlackBox SSD (bbssd) and NAND media
 
+- High-capacity scale support: demand-paged internal DRAM backing store (`backend_reserve=off`), sparse 64 KiB leaf reclamation for large mapping tables (`sparse_maps`), coarse Indirection-Unit mapping (`mapping=coarse-iu`, `iu_pages` 2 to 64) with write-buffer sub-IU coalescing, and streaming FTL persistence.
+- Research model additions: bounded two-pass wordline staging (`pass2_stage_pages`), threshold-voltage read-retry tracking (`vth_tracker`: `off`, `online`, `oracle`), finite shared LDPC decoder contention (`ldpc_decoders`), and critical-path wait attribution with a 4096-entry dependency ring (`io_causes`, `io_causes_detail`) exported via `query-femu-stages`.
 - NAND operation timing moved into a shared media layer used by bbssd and ZNS ([46cb582c9](https://github.com/MoatLab/FEMU/commit/46cb582c9), [711d537bc](https://github.com/MoatLab/FEMU/commit/711d537bc)).
 - Pluggable GC victim selection (`gc_policy`: greedy, random, cost-benefit, fifo, d-choice) ([7222d6744](https://github.com/MoatLab/FEMU/commit/7222d6744)).
 - Opt-in DRAM read cache (`read_cache_mb`, `cache_evict`) ([3b21542de](https://github.com/MoatLab/FEMU/commit/3b21542de), [fc5d3ded0](https://github.com/MoatLab/FEMU/commit/fc5d3ded0)).
@@ -221,6 +254,10 @@ listed one by one.
 - `sdc=on` (with `power_loss`) injects media faults that leave wrong data: a flipped bit, a lost write or a misdirected write. With `e2e_check` (on by default) a read of a spoiled block fails with 81h and counts in C0h Detected Errors. With it off, the read returns the wrong data. Not with `awupf_lbas`. See [FTL](design/ftl.md#silent-corruption-faults-sdc).
 - `persist_ftl` now keeps the aging state, so an aged drive goes on after a clean restart. It takes `blk_pe_limit`, `spare_lines`, `wl_spread`, `read_reclaim_limit`, `retention_limit_sec`, `ecc_retention_sec` and `rber_ppb`. The file keeps erase limits, used spares, retired and reserve lines, read-only media, the queued rewrite, levelling and the RBER generator. Data ages do not grow while QEMU is down. Files of the old format still load into a device without an aging model. See [FTL](design/ftl.md#aging-state-across-a-restart-persist_ftl).
 - Opt-in block death beyond the erase limit: an early-life cohort with low erase limits (`blk_early_ppm`, `blk_early_pe`) and erase failures that kill a block (`erase_fail_ppm`). A dead block takes the spare, retirement and read-only paths of a worn-out one; statistics log byte 328 counts erase failures. See [FTL](design/ftl.md#block-death-beyond-the-erase-limit).
+- With `persist_ftl`, `persist_incremental` appends dirty data and FTL mapping chunks to `persist_file` and recovers from the latest committed index. Incremental saves skip clean backend and mapping chunks.
+- `parallel_read_kib` runs adjacent bbssd reads of at least that size in parallel across `ns_channel_groups` and synchronizes each read burst once.
+- `sparse_maps` allocates large bbssd and CSD forward and reverse mapping tables lazily on Linux and reclaims empty 64 KiB leaves.
+- Retention aging integrates exposure across thermal epochs as temperature changes. `channel_mw` paces per-channel NAND energy grants, and `die_thermal_tau_ms` tracks per-LUN temperature and slows hot dies.
 - A deallocate (Dataset Management, Write Zeroes with Deallocate) unmaps only the NAND pages it covers in full. A page that keeps some of its LBAs keeps its mapping, so their reads still cost a NAND read. FDP event 80h no longer counts the deallocated blocks of such a page. See [FTL](design/ftl.md#deallocate-write-zeroes-format-and-sanitize).
 - A DSM range of 0 blocks at LBA 0 no longer hangs an FDP controller. The deallocate walked about 2^52 pages, because the range end wrapped below its start.
 - `rain_read_only=on` (with `rain_parity`): a die failure that leaves no spare or no room for GC is accepted, and the media goes read-only with its data readable, as a real drive does. Off by default; such a failure is refused then. See [FTL](design/ftl.md#read-only-when-the-spare-runs-out-rain_read_only).
@@ -357,6 +394,14 @@ listed one by one.
 #### Open-Channel SSD
 
 - Opt-in OC 1.2 channel transfer timing (`oc12_channel_timing`) ([d174f9551](https://github.com/MoatLab/FEMU/commit/d174f9551), [5cf3996c0](https://github.com/MoatLab/FEMU/commit/5cf3996c0)).
+- OC 2.0 now sizes chunks from 4096-byte sectors for every `lba_index`.
+  Check the geometry before replaying saved physical addresses. A device
+  needs at least one chunk per unit, or 256 MiB with the default geometry.
+  A 64 MiB device can use `lpgs_per_blk=64` ([f42be2790](https://github.com/MoatLab/FEMU/commit/f42be2790)).
+- Enable `oc20_channel_timing=on` to share the transfer bus across parallel
+  units of a group. The default remains off ([f42be2790](https://github.com/MoatLab/FEMU/commit/f42be2790)).
+- Zoned and staged block transfers now reject surplus SGL data blocks
+  ([f42be2790](https://github.com/MoatLab/FEMU/commit/f42be2790)).
 - Opt-in OC 2.0 page type timing (`oc20_page_types`): reads and programs take the time of their page type, as on OC 1.2, instead of the lower page time.
 - OC 2.0 gets media timings, chunk resets are charged as erases, an unwritten block reads as the predefined pattern, and a host can reset a chunk it has not filled ([b652c3d87](https://github.com/MoatLab/FEMU/commit/b652c3d87), [9d176f891](https://github.com/MoatLab/FEMU/commit/9d176f891), [00daad11c](https://github.com/MoatLab/FEMU/commit/00daad11c), [90ff859c1](https://github.com/MoatLab/FEMU/commit/90ff859c1)).
 
@@ -415,6 +460,7 @@ was not doing anything.
 - On `femu-cxl-ssd` with the FTL on, NAND with less than 7% of the media as spare beyond the forced collection reserve and two working lines. The old rule counted the reserve as spare. At the old 96 GiB preset (1644 blocks per plane), collection had 1.6% to work in. A request could then wait minutes for queued line copies. The refusal names the new least value (1732 at 96 GiB, 867 at 48 GiB).
 - A `dpc` property with bit 3 set is refused, except on OCSSD. NVM 1.1 does not allow protection information in the first bytes of metadata.
 - With `gc_thres_base=spare`, a bbssd or CSD namespace that leaves fewer than 2 spare lines beyond the forced level and the open pointers. Such a device copied nearly full lines in each collection. `auto` keeps the raw levels for such a namespace and warns once, so it refuses no device that realized before. `gc_thres_base=raw` keeps the old check, and warns with `op_pcent`. See [garbage collection](modes/blackbox.md#garbage-collection).
+- A `cmbloc` with a non-zero offset field: FEMU places the buffer at the start of its PCI region.
 
 #### Accepted with a warning (still no effect)
 
@@ -650,6 +696,10 @@ The shared namespace model behind `femu-subsys,ns_mgmt=on` is described in
 
 ### Documentation and tooling
 
+- Three-tier model/engine decoupling (`inc/femu-model.h`, `bbssd/ftl-engine.c`, `zns/zftl-engine.c`) enforced by `check-model-deps.py`, the standalone `femu-model` CLI runner (including inline physical packing and thin-provisioning options), differential replay verification (`femu-diff-replay.py`), deterministic replay clock (`x-replay-clock`, `x-replay-queued`), and profile manifest, FDP ablation, P2P and scale benchmark scripts.
+- `femu-get-image.sh` downloads the prebuilt Ubuntu 26.04 guest image, checks it and adds your SSH key in one command. It replaces the request form for the old Ubuntu 20.04 image.
+- `AGENTS.md` gives AI agents the steps to build FEMU, boot a guest in the background, run commands in it and stop it.
+- `make-guest-image.sh --release 26.04` builds an Ubuntu 26.04 guest with Linux 7.0. `--shareable` builds an image to give to others, with no key, password, SSH host keys or machine ID. `--personalize` adds a user's key to such an image in one boot.
 - Four graded teaching labs under `docs/labs/`: GC and WAF, hot and cold data, DFTL, and FDP. Each lab has device lines, a guest script in `scripts/labs/`, a prediction step, questions and an answer key. `lab-waf-model.py` holds the paper models the labs use.
 - The hook tables of modes, mapping schemes and GC policies have a written, versioned contract in `femu-ext-ops.h` and `bbssd/ftl-ops.h` ([extension interface](development/extension-interface.md)). Realize stops on a table that breaks it. The uncalled `rw_check_req` hook is gone. No device behaviour changes.
 - The bbssd pages now state the background GC rule in full. The rule makes one attempt after each command, for a victim with 1/8 or more of its pages invalid. Its cost is up to 8 pages programmed for each page that background reclaim frees, at the background threshold. The C0h WAF formula in the FTL chapter now lists translation, pad and parity pages. The counter pages state that `nand-write-pages` counts host pages only. See [triggers and watermarks](design/ftl.md#triggers-and-watermarks).
@@ -657,7 +707,7 @@ The shared namespace model behind `femu-subsys,ns_mgmt=on` is described in
 - Thirteen qtests cover device features at non-default values. They cover a transfer at the MDTS limit and one block past it, and a 16 MiB transfer with `mdts=0`. They cover 64 I/O queues, a queue of 4096 entries and 256 reclaim unit handles. They cover a key value of the maximum size and data pointers that do not start on a page.
 - Two qtests fill a completion queue of 4 entries from a submission queue of 64, on the ring path of NoSSD and on bbssd. The host holds the queue head, then frees one slot at a time, and each of the 63 commands completes one time.
 - A [porting guide](guides/porting-old-forks.md) for forks of femu-v5.2 to femu-v9.0.1: where each FTL hook moved, old command lines and their current form, a step list for the port and the checks to run. `femu-symbol-map.py` prints the old-to-new map of files, functions, structs, fields, enum constants, macros and properties from git, with the commit of each change.
-- `hw/femu/container/Containerfile` builds FEMU on Ubuntu 24.04, pinned by image digest and by an Ubuntu archive snapshot. The image runs the launchers with `--device /dev/kvm` and the qtests without KVM. `.devcontainer/devcontainer.json` opens the tree in the same build environment. CI checks the files with `check-container.py` and hadolint, and builds the image and runs the qtests in it when the container files change. No image is published ([container](getting-started/container.md)).
+- `hw/femu/container/Containerfile` builds FEMU on Ubuntu 24.04, pinned by image digest and by an Ubuntu archive snapshot. An apt pin takes each package back to its snapshot version, so a newer openssl from the live archive does not stop the build. The image runs the launchers with `--device /dev/kvm` and the qtests without KVM. `.devcontainer/devcontainer.json` opens the tree in the same build environment. CI checks the files with `check-container.py` and hadolint, and builds the image and runs the qtests in it when the container files change. No image is published ([container](getting-started/container.md)).
 - A release process ([releases](development/release.md)): a signed tag, notes from this changelog, and a read-only release check workflow. A property that goes away, or whose type, default or kind changes, now needs a line in `reference/interface-changes.list`; `check-property-compat.py` checks each push against the new `reference/properties.snapshot` snapshot. A deprecated property works for one more minor release before its removal. The README badge shows the newest published release.
 - `femu-trace-import.py` turns MSR Cambridge, Alibaba, Tencent CBS and CacheLib traces into an `io_trace` file, so `femu-trace2fio.py` can replay them; see [import a public trace](guides/trace-replay.md#import-a-public-trace).
 - `femu-trace2fio.py` turns an `io_trace` file into an fio I/O log for replay and a shape report, and `scripts/fio/` holds four rate-limited fio jobs for accelerator workload shapes; see [trace replay and I/O shapes](guides/trace-replay.md).
@@ -701,6 +751,8 @@ The shared namespace model behind `femu-subsys,ns_mgmt=on` is described in
 - Five FEMU targets for QEMU's coverage-guided generic fuzzer, with a seed generator and a control target that holds a planted bug ([testing](guides/testing.md#generic-fuzzer-targets)). Their qtest-only `x-fuzz` mode runs no poller or FTL thread. Each reset is a controller reset that also zeroes the guest memory the controller used.
 
 - `scripts/calib/` holds a calibration job matrix and three tools. `calib-jobs.py` writes the fio files. `calib-fit.py` fits a NAND profile and a config file to a drive dataset. `calib-compare.py` gives the error of each metric with a bootstrap interval. `calib-dataset.py` holds the input audit that the fit and the comparison share. Each tool has a self-test on synthetic data.
+- `femu_replay.py` replays timed multi-queue I/O traces on a guestless controller under qtest with a deterministic clock. It advances queued commands by modelled event deadlines and branches runs from flat checkpoints.
+- `calib-fit.py` supports joint emulation-only calibration through bounded guestless replay searches. It weights throughput and tail latency errors, refines responsive timing axes by measured interpolation, and reports parameter sensitivity.
 
 ### Removed or legacy
 

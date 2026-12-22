@@ -3,12 +3,12 @@ title: "Zoned Namespace SSD (ZNS)"
 description: "ZNS mode (femu_mode=3) emulates an NVMe SSD with the Zoned Namespace command set. The namespace is divided into zones. The host writes each zone..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/modes/zns.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/modes/zns.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/modes/zns.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/modes/zns.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/modes/zns.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/modes/zns.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -124,8 +124,12 @@ Linux uses a ZNS namespace only when its zone size is a power of two. Keep
 `zns_num_plane` and `zns_num_blk` powers of two, or
 check the result with the formula above.
 
-`zns_zone_cap` sets a zone capacity below the zone size, in bytes. The host
-can write only the first `zns_zone_cap` bytes of each zone.
+`zns_zone_cap` limits how much of each zone the host can write. Zero
+uses the whole zone. A nonzero value must be at least one logical block
+and at most the zone size, in bytes. FEMU rounds down to whole logical
+blocks. For example, with 4096-byte blocks, both 3145728 and 3145729
+bytes give 768 writable blocks. The next zone starts at the same LBA
+in either case.
 
 ### Logical block size
 
@@ -252,11 +256,12 @@ All of these are off by default.
   allows it and advertises OZCS bit 0, which tells the host it may issue
   one. Every zone the read spans must still be in a readable state.
 - **Zone Append size limit.** `zns_zasl_bs` (default 128 KiB) caps one Zone
-  Append, and must be a power-of-two multiple of 4 KiB, because Identify
-  reports the limit (ZASL) as a power-of-two count of 4 KiB pages; other
-  values are refused, not rounded down. 0 follows `mdts`. The host reads
-  ZASL to size its appends, and a larger append fails with Invalid Field in
-  Command.
+  Append. A nonzero `mdts` also caps the reported and enforced limit.
+  For example, `mdts=2` limits the default to 16 KiB. A nonzero setting
+  must be a power-of-two multiple of 4 KiB. Identify encodes both 0 and
+  4096 as ZASL zero, so both follow `mdts`. To set a separate append
+  limit, use at least 8192 bytes. A larger append than the effective
+  limit fails with Invalid Field in Command.
 - **Zone descriptor extensions.** `zns_zd_ext_size` in bytes, a multiple of
   64.
 - **Write failures.** `err_write_fail_ppm` fails a fixed share of writes. The

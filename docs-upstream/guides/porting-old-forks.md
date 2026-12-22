@@ -3,12 +3,12 @@ title: "Porting a fork of an old FEMU release"
 description: "This guide is for a group with a fork of an old FEMU release that wants its changes on current master. It covers five steps:"
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/guides/porting-old-forks.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/guides/porting-old-forks.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/porting-old-forks.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/guides/porting-old-forks.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/porting-old-forks.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/guides/porting-old-forks.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -179,20 +179,20 @@ GC or the NAND timing. The table gives the place of each hook in
 
 | Hook | `femu-v9.0.1` | master |
 | --- | --- | --- |
-| read and write path | `ssd_read`, `ssd_write` in `bbssd/ftl.c` | [`bbssd/ftl-datapath.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-datapath.c) |
-| mapping table | `get_maptbl_ent`, `set_maptbl_ent` in `bbssd/ftl.c` | [`bbssd/ftl-internal.h`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-internal.h) |
-| mapping setup | `ssd_init_maptbl`, `ssd_init_rmap` in `bbssd/ftl.c` | [`bbssd/ftl-map.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-map.c) |
-| GC | `do_gc`, `select_victim_line`, `gc_read_page`, `gc_write_page`, `clean_one_block` in `bbssd/ftl.c` | [`bbssd/ftl-line-gc.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-line-gc.c) |
+| read and write path | `ssd_read`, `ssd_write` in `bbssd/ftl.c` | [`bbssd/ftl-datapath.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-datapath.c) |
+| mapping table | `get_maptbl_ent`, `set_maptbl_ent` in `bbssd/ftl.c` | [`bbssd/ftl-internal.h`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-internal.h) |
+| mapping setup | `ssd_init_maptbl`, `ssd_init_rmap` in `bbssd/ftl.c` | [`bbssd/ftl-map.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-map.c) |
+| GC | `do_gc`, `select_victim_line`, `gc_read_page`, `gc_write_page`, `clean_one_block` in `bbssd/ftl.c` | [`bbssd/ftl-line-gc.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-line-gc.c) |
 | line and page state | `mark_page_valid`, `mark_page_invalid`, `get_new_page`, `ssd_advance_write_pointer` | `bbssd/ftl-line-gc.c` |
-| NAND timing | `ssd_advance_status` in `bbssd/ftl.c` | [`bbssd/ftl-media.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-media.c), over [`nand/nand-media.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/nand/nand-media.c) |
-| NAND page times | `get_page_read_latency` and others in `nand/nand.h` | [`nand/nand.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/nand/nand.c) |
-| geometry | `ssd_init_params`, `check_params` in `bbssd/ftl.c` | [`bbssd/ftl-geom.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-geom.c) |
-| FTL thread | `ftl_thread` in `bbssd/ftl.c` | candidate `femu_ftl_thread` in [`femu.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/femu.c) (053fd8936) |
-| ZNS timing | `zns_advance_status` in `zns/zns.c` | [`zns/zftl.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/zns/zftl.c) |
-| OCSSD timing | `timing-model/timing.c` | [`ocssd/oc-timing.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/ocssd/oc-timing.c) |
+| NAND timing | `ssd_advance_status` in `bbssd/ftl.c` | [`bbssd/ftl-media.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-media.c), over [`nand/nand-media.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/nand/nand-media.c) |
+| NAND page times | `get_page_read_latency` and others in `nand/nand.h` | [`nand/nand.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/nand/nand.c) |
+| geometry | `ssd_init_params`, `check_params` in `bbssd/ftl.c` | [`bbssd/ftl-geom.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-geom.c) |
+| FTL thread | `ftl_thread` in `bbssd/ftl.c` | candidate `femu_ftl_thread` in [`femu.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/femu.c) (053fd8936) |
+| ZNS timing | `zns_advance_status` in `zns/zns.c` | [`zns/zftl.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/zns/zftl.c) |
+| OCSSD timing | `timing-model/timing.c` | [`ocssd/oc-timing.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/ocssd/oc-timing.c) |
 
 Master also has two plug-in interfaces in
-[`bbssd/ftl-ops.h`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-ops.h). A fork that replaced the mapping or
+[`bbssd/ftl-ops.h`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-ops.h). A fork that replaced the mapping or
 the GC victim choice can often become one entry in a table. Then it
 needs no edits to the write path:
 

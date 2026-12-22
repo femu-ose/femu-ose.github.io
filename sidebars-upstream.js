@@ -164,6 +164,10 @@ const sidebars = {
         },
         {
           "type": "doc",
+          "id": "features/key-per-io"
+        },
+        {
+          "type": "doc",
           "id": "features/kv-lsm-index"
         },
         {
@@ -172,11 +176,27 @@ const sidebars = {
         },
         {
           "type": "doc",
+          "id": "features/live-migration"
+        },
+        {
+          "type": "doc",
           "id": "features/nand-profiles"
         },
         {
           "type": "doc",
+          "id": "features/nvme-mi"
+        },
+        {
+          "type": "doc",
           "id": "features/plm"
+        },
+        {
+          "type": "doc",
+          "id": "features/spdm"
+        },
+        {
+          "type": "doc",
+          "id": "features/sr-iov"
         },
         {
           "type": "doc",
@@ -243,6 +263,10 @@ const sidebars = {
         },
         {
           "type": "doc",
+          "id": "hiops"
+        },
+        {
+          "type": "doc",
           "id": "concepts/security-and-limits"
         }
       ]
@@ -297,6 +321,10 @@ const sidebars = {
         {
           "type": "doc",
           "id": "development/extension-interface"
+        },
+        {
+          "type": "doc",
+          "id": "development/good-first-tasks"
         },
         {
           "type": "doc",
@@ -362,10 +390,6 @@ const sidebars = {
         {
           "type": "doc",
           "id": "guides/trace-replay"
-        },
-        {
-          "type": "doc",
-          "id": "hiops"
         },
         {
           "type": "doc",

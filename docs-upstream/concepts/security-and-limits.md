@@ -3,12 +3,12 @@ title: "Security and limits"
 description: "What a guest can do to the host through FEMU, what QEMU features FEMU does not support, how device properties change between versions, and how much host..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/concepts/security-and-limits.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/concepts/security-and-limits.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/concepts/security-and-limits.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/concepts/security-and-limits.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/concepts/security-and-limits.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/concepts/security-and-limits.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -16,7 +16,7 @@ This page is [`hw/femu/docs/concepts/security-and-limits.md`](https://github.com
 What a guest can do to the host through FEMU, what QEMU features FEMU does
 not support, how device properties change between versions, and how much
 host memory a device takes. To report a vulnerability, follow
-[SECURITY.md](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/SECURITY.md).
+[SECURITY.md](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/SECURITY.md).
 
 ## Security model
 
@@ -119,15 +119,16 @@ These are chosen on the host, not by the guest:
 
 ## Migration and snapshots
 
-FEMU devices cannot be migrated or saved. Both `femu` and `femu-cxl-ssd`
-mark their state unmigratable, so QEMU refuses these operations and the
-guest keeps running:
+The NVMe controller blocks VM migration and snapshots. The standalone
+CXL SSD supports pre-copy migration with `live-migration=on` on a CXL
+root port, with DER and CCA disabled. The following restrictions apply
+to the default configuration.
 
 | Operation | What QEMU reports |
 | --- | --- |
 | QMP `migrate` | `State blocked by non-migratable device '0000:00:04.0/femu'` |
 | HMP `savevm NAME` | `Error: State blocked by non-migratable device '0000:00:04.0/femu'` |
-| Either, with a CXL SSD | `State blocked by non-migratable device '<path>/femu-cxl-ssd'` |
+| Either, with a default CXL SSD | `femu-cxl-ssd needs live-migration=on for migration` |
 | `-only-migratable` with a FEMU device | `Device femu is not migratable, but --only-migratable was specified`, and QEMU does not start |
 
 The part before `/femu` is the device's PCI address, so it changes with

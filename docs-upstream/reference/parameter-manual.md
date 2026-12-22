@@ -3,12 +3,12 @@ title: "Parameter manual"
 description: "This manual explains how to configure an emulated device: the ways a parameter reaches FEMU, then every group of parameters by component, with what each one..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/reference/parameter-manual.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/parameter-manual.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/parameter-manual.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/reference/parameter-manual.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/parameter-manual.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/parameter-manual.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -209,7 +209,8 @@ Interactions:
   commands. Flush is always accepted and drains the bbssd write buffer even
   with `vwc=0`, though Linux sends no Flush to a controller that advertises
   no cache.
-- With ZNS, `mdts` also caps Zone Append when `zns_zasl_bs=0`.
+- With ZNS, a nonzero `mdts` also caps Zone Append. Values 0 and 4096
+  of `zns_zasl_bs` both select the controller transfer limit.
 - With `nlbaf` 8 or more, one Read or Write of 65536 blocks of 64 KiB
   moves 4 GiB. The data path refuses a transfer of 4 GiB or more. So at
   realize, `mdts=0` or an `mdts` with a limit of 4 GiB or more becomes
@@ -490,7 +491,7 @@ Reference: [ZNS](properties.md#zns). Design: [ZNS](../design/zns.md).
 | `zns_chnls_per_zone` | channels | divides `zns_num_ch`; 0 = all | zone width |
 | `zns_luns_per_zone` | LUNs | divides `zns_num_lun`; 0 = all | LUNs of a zone on each of its channels |
 | `zns_zone_order` | name | `ch` (default) or `lun` | axis a zone fills first |
-| `zns_zone_cap` | bytes | one block to the zone size; 0 = zone size | writable part of each zone |
+| `zns_zone_cap` | bytes | one block to the zone size; 0 = zone size | writable part of each zone, rounded down to whole logical blocks |
 | `zns_flash_type` | type | 1 SLC, 2 MLC, 3 TLC, 4 QLC, 5 PLC | cell type; MLC and PLC need the three times below |
 | `zns_pg_rd_lat`, `zns_pg_wr_lat`, `zns_blk_er_lat` | ns | >= 0; 0 = built-in | override the cell type's times |
 | `zns_cmd_addr_lat`, `zns_pg_xfer_lat`, `zns_status_lat` | ns | >= 0 | channel bus phases |
@@ -503,7 +504,7 @@ Reference: [ZNS](properties.md#zns). Design: [ZNS](../design/zns.md).
 | `zns_rrl_sec` | seconds | 0 = no refresh; needs `zns_rzr_sec` | RRL: after it the controller refreshes an RZR zone and clears RZR |
 | `zns_max_open`, `zns_max_active` | zones | <= zone count, open <= active; 0 = no limit | Maximum Open and Active Resources |
 | `zns_num_wc` | write caches | <= zone count; 0 picks from `zns_max_open` | zone write caches |
-| `zns_zasl_bs` | bytes | power-of-two multiple of 4 KiB; 0 follows `mdts` | Zone Append size limit |
+| `zns_zasl_bs` | bytes | power-of-two multiple of 4 KiB, capped by nonzero `mdts`. 0 or 4096 follows `mdts` | Zone Append size limit |
 | `zns_zd_ext_size` | bytes | multiple of 64, up to 16320 | zone descriptor extension size |
 | `zns_num_conv_zones` | zones | capped at the zone count | leading conventional zones; Linux rejects them |
 | `zns_slc_zones` | zones | at most the sequential zones; needs a zoned namespace; not with `zns_flash_type=1` | leading sequential zones in SLC mode, with a smaller capacity |
@@ -572,6 +573,7 @@ Reference: [OCSSD](properties.md#ocssd-open-channel).
 | `lnum_pln` | planes | > 0; 1.2: 1, 2 or 4 | planes per LUN |
 | `lpgs_per_blk`, `lsecs_per_pg` | count | > 0; 1.2: pages <= 512 | pages per block, sectors per page |
 | `lsec_size`, `lmetasize`, `lmax_sec_per_rq` | bytes, bytes, sectors | 1.2 only | sector size, out-of-band bytes, most sectors per vector command |
+| `oc20_channel_timing` | bool | 2.0 only | share a channel across units and scale page transfer time by sector count |
 | `oc12_channel_timing` | bool | 1.2 only | charge channel transfer per page, `ch_xfer_lat` or the `flash_type` value |
 | `learly_reset` | flag | 2.0 only | report the early reset capability |
 

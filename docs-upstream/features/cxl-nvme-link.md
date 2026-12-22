@@ -3,12 +3,12 @@ title: "CXL NVMe link"
 description: "A BBSSD NVMe controller can serve the medium of a femu-cxl-ssd as its namespace. The guest then sees the same bytes twice: as CXL memory and as an NVMe..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/features/cxl-nvme-link.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/features/cxl-nvme-link.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/features/cxl-nvme-link.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/features/cxl-nvme-link.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/features/cxl-nvme-link.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/features/cxl-nvme-link.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -75,6 +75,7 @@ Realize fails with a message naming the rule when one is broken:
 | No `ns_mgmt` and no `subsys` | `cxl_ssd requires no namespace management or subsystem` |
 | No `streams`, `power_loss`, `buffer_size` or `op_pcent` | `cxl_ssd requires no streams, power_loss, buffer_size or op_pcent` |
 | No `meta`, `pi` or `dps` | `cxl_ssd requires no metadata or protection information` |
+| No `kpio` (use a separate kpio controller, see [Key Per I/O](key-per-io.md#key-per-io-and-cxl)) | `kpio does not work with cxl_ssd: CXL.mem loads and stores skip the key checks` |
 | `devsz_mb` unset, 1024 or the medium's size in MiB | `devsz_mb must be unset or N, the size of the femu-cxl-ssd` |
 
 The medium's geometry and NAND timings apply. The controller's own
@@ -93,6 +94,41 @@ geometry and timing properties are ignored.
   and 3 and 4 (NAND times) act on the shared FTL and so affect CXL misses
   too; code 3 restores the medium's `read-ns`, `program-ns`, `erase-ns` and
   `channel-ns`. Codes 5 to 7 affect the NVMe side only.
+
+## Shared media bandwidth
+
+On the CXL device, `media-mbps` sets a common admission rate in decimal
+MB/s before NAND scheduling. Zero leaves the timing unchanged. With
+`media-mbps=128` a 4 KiB request takes 32 µs of admission service. Both
+interfaces use one FIFO in FTL booking order, including posted DMA.
+
+For bandwidth isolation, `media-mbps=128,media-nvme-pct=25` reserves
+32 MB/s for NVMe and 96 MB/s for CXL. These are fixed shares. Unused
+bandwidth stays reserved even when one interface is idle or detached.
+NAND channels and dies still contend after admission.
+
+Add `media-borrow=on` to let a request use an idle peer's share. In
+the example either interface can serve 4 KiB in 32 µs when both
+are idle. The peer starts its share immediately and the requester
+serves its share in queue order. A new arrival on the lending
+interface can wait for that one loan. No further loan can start
+until the lending interface has no backlog. Under contention each
+interface uses its reserved rate. Byte counters attribute the entire
+request to its source. Both endpoints must agree on borrowing for
+live migration.
+
+A CXL cache fill or write-back costs one page. Hits spend no media
+bandwidth. NVMe reads, writes, Compare, Verify and Write Zeroes cost
+their logical length. Copy charges both read and write. Flush and
+deallocation have no payload charge. Existing NVMe queue limits apply
+before this stage. The model adds virtual time without sleeping under
+the FTL lock.
+
+Read `qos-cxl-bytes` and `qos-nvme-bytes` for the charged bytes and
+`qos-cxl-ns` and `qos-nvme-ns` for cumulative queue plus service time.
+Live migration carries the remaining admission time and counters and
+requires matching rates. Cold checkpoints restore media contents with
+fresh bandwidth budgets.
 
 ## Consistency between the two views
 

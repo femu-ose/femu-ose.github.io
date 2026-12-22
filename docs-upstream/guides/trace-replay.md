@@ -3,12 +3,12 @@ title: "Trace replay and I/O shapes"
 description: "This page shows how to capture the I/O of a workload once and replay it many times. It also describes five fio job files that give the I/O shapes of an..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/guides/trace-replay.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/guides/trace-replay.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/trace-replay.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/guides/trace-replay.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/trace-replay.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/guides/trace-replay.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -54,6 +54,83 @@ QEMU flushes the trace when it exits.
 The trace holds completed commands only. A command that is not complete
 when QEMU exits is not in it, and the file does not show that. QEMU
 prints a warning when it drops trace lines.
+
+## Replay directly against FEMU
+
+Run from the source tree with an x86 FEMU build that includes qtest.
+The driver starts an empty RAM-backed device, programs its PCI BAR,
+creates NVMe queues and submits commands through their doorbells.
+It needs no guest image. The output must be a new file.
+
+```sh
+python3 hw/femu/scripts/femu_replay.py --qemu build/qemu-system-x86_64 \
+    --mode bbssd --size-mb 256 --namespaces 2 --block-size 512 \
+    --speed 2 --depth 32 --timing pg_wr_lat=180000 input.csv measured.csv
+```
+
+Choose bbssd, nossd, znssd or csd. Capacity is total MiB, divided
+across namespaces. Supply the original namespace count if the trace
+omits the highest namespace. The default is the largest observed ID.
+Use 512 or 4096 bytes per LBA. Repeat `--timing` for additional
+nanosecond overrides.
+
+The driver sorts by submission time, keeping file order for ties within
+a queue. A speed of 2 halves the gaps. Each queue can hold up to
+`--depth` outstanding commands. A full queue delays its own submissions
+while others continue. Completion order and command IDs can change.
+The JSON report compares requested and measured submission spans.
+Maximum dispatch lag includes the time to publish a batch. Check it
+before interpreting rates, especially for dense bursts where qtest
+and host scheduling can dominate the gaps.
+
+For BBSSD, single-controller FDP, ZNS and NoSSD, `--deterministic` advances
+device time under qtest.
+Depth one serializes commands across queues. At higher depths the driver
+waits for each command's modeled deadline to become known before admitting
+the next command. Multiple commands can remain outstanding. Completions at
+the same time drain before new arrivals. Among queues with room, the
+earliest scheduled command wins, with file order breaking ties. Dispatch
+lag in this mode measures simulated backpressure. Host runtime includes a
+monitor exchange for every booking.
+
+The emulation calibration search first measures the midpoint and each
+axis endpoint. Later trials prioritize the largest observed score changes.
+A convex local fit can suggest an intermediate timing within the sampled
+bracket. Only measured fit trials can win. The optimizer narrows the
+bracket after a small gain and evaluates held-out traces after selection.
+
+The driver supports successful reads, writes, write zeroes and flushes.
+Zone appends become writes at the recorded landing address. Writes
+use synthetic bytes. Start with a trace valid on an empty device,
+especially for sequential zones. Unsupported commands, failed I/O,
+ranges past capacity and transfers over 2 MiB stop the run. Queue and
+namespace IDs must be in 1..256. Reduce depth if read buffers exhaust
+the 128 MiB guest RAM. The schedule and resulting trace must fit in host
+memory. Before publishing the CSV the driver verifies the completed
+command counts by queue, namespace, opcode, range and status.
+
+## Standalone model replay and differential oracle
+
+When protocol-level PCIe, PRP/SGL or interrupt emulation is not required,
+`femu-model` executes the same Tier-2 BBSSD, FDP and ZNS media and FTL
+models directly on `io_trace` CSV files without starting QEMU:
+
+```sh
+./build/hw/femu/tests/femu-model --mode bbssd --size-mb 256 \
+    --block-size 512 --trace input.csv --output model.csv
+```
+
+`femu-diff-replay.py` verifies bit-exact completion timestamps, status
+codes, page/erase counters and `victim_digest` between QEMU
+`x-replay-clock=on` and `femu-model` across BBSSD (including checkpoint
+save/load continuation), multi-handle FDP and ZNS:
+
+```sh
+python3 hw/femu/scripts/femu-diff-replay.py \
+    --qemu build/qemu-system-x86_64 \
+    --femu-model build/hw/femu/tests/femu-model \
+    --modes bbssd,fdp,znssd --check-checkpoint
+```
 
 ## Convert the trace
 

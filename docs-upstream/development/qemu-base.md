@@ -3,12 +3,12 @@ title: "QEMU base"
 description: "FEMU is a QEMU tree with FEMU code added. The QEMU base is v11.1.3. This page lists the QEMU files whose contents FEMU changes, why, and where each change..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/development/qemu-base.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/development/qemu-base.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/development/qemu-base.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/development/qemu-base.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/development/qemu-base.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/development/qemu-base.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -22,8 +22,19 @@ mode changes, and files that FEMU removes.
  QEMU v11.1.3 tree
    + hw/femu/            FEMU devices, tests, docs, scripts (FEMU only)
    + roms/               firmware sources (kept as FEMU ships them)
-   + 28 QEMU files       content changes, listed below
+   + 30 QEMU files       content changes, listed below
 ```
+
+## Rule
+
+FEMU code goes in `hw/femu`. A change to a QEMU file is the last choice:
+each one is a conflict at each rebase onto a new QEMU base. Before such a
+change, look for a hook, a callback or an environment setting that keeps
+the code in `hw/femu`. The fuzzer configs are an example: they moved from
+`tests/qtest/fuzz/generic_fuzz_configs.h` to
+`hw/femu/tests/fuzz/femu-generic-fuzz.sh`. CI runs
+`hw/femu/scripts/check-qemu-base.py` to check the file list and count
+below against the base tag.
 
 ## Files that FEMU changes
 
@@ -37,9 +48,9 @@ mode changes, and files that FEMU removes.
 | `tests/qtest/meson.build` | Build the FEMU qtests into `qos-test` |
 | `tests/qtest/libqos/qgraph.h` | Longer qgraph path elements for the FEMU test names |
 | `tests/qtest/qmp-cmd-test.c` | `query-femu` fails without a FEMU device |
-| `tests/qtest/fuzz/generic_fuzz_configs.h` | Five `generic-fuzz-femu-*` targets for the generic fuzzer |
 | `scripts/checkpatch.pl` | Allow the test file layout of `hw/femu/tests/` |
-| `.gitignore` | FEMU build products |
+| `.gitignore` | FEMU build folders; object and log patterns are in `hw/femu/.gitignore` |
+| `MAINTAINERS` | Add the FEMU maintainer entry and file list |
 
 ### Core hooks (upstream candidates)
 
@@ -51,6 +62,7 @@ mode changes, and files that FEMU removes.
 | `hw/cxl/cxl-device-utils.c`, `include/hw/cxl/cxl_device.h` | Atomic memory device status, read outside the BQL | Upstream candidate |
 | `hw/cxl/cxl-mailbox-utils.c`, `include/hw/cxl/cxl_device.h` | Hooks before and after each mailbox command | Upstream candidate |
 | `hw/cxl/cxl-host.c` | Turn off the 11.1 direct mapping of CXL decoders | Report the alias bugs first (below) |
+| `hw/pci-bridge/cxl_root_port.c`, `hw/pci-bridge/pci_expander_bridge.c` | Migrate CXL root port and host bridge component registers | Upstream candidate |
 | `qapi/stats.json`, `stats/stats-qmp-cmds.c`, `stats/stats-hmp-cmds.c` | The `query-stats` provider and target `femu`; HMP `info stats` prints the QOM path of each `femu` result | FEMU only; QEMU takes a provider with an in-tree user |
 
 ### Changes that the 11.1 base already holds

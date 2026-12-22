@@ -3,12 +3,12 @@ title: "KV: the key-value extension"
 description: "This chapter describes how FEMU emulates a key-value SSD (femu_mode=5): the NVMe Key Value command set as implemented, the device-side index and value..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/design/kvssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/design/kvssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/kvssd.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/design/kvssd.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/kvssd.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/design/kvssd.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -109,7 +109,7 @@ namespace. A controller can mix KV namespaces with block namespaces
 
 - **Index.** A hash table with linear probing on a 32-bit FNV-1a hash of the
   key bytes. Deletion shifts following entries back so probe runs stay
-  intact. The table lives in host memory, 64 bytes a slot, and costs no
+  intact. The table lives in host memory, 48 bytes a slot, and costs no
   flash reads.
 - **Key limit.** `kv_index_size()` sets `kv_max_keys`, which the
   namespace reports as MNK. The property `kv_max_keys` sets it, or else
@@ -123,8 +123,10 @@ namespace. A controller can mix KV namespaces with block namespaces
   `value_next`. An overwrite or delete leaves the old bytes behind as dead
   space (`value_reclaimable`).
 - **Value pages.** Each entry also records the NAND pages that hold its
-  value (`ppas`), `ceil(length / page size)` of them, where the page size is
-  `secsz * secs_per_pg`. Those pages exist only in the timing model.
+  value, `ceil(length / page size)` of them, where the page size is
+  `secsz * secs_per_pg`. A single page address lives in the slot itself,
+  including the open-page marker for packed values. Only larger values
+  allocate an address vector. Those pages exist only in the timing model.
   `ssd->rmap` names the owner of each programmed page: the table slot of
   its value, or the LSM tree for a meta page. A page is released only
   through its owner.
@@ -241,6 +243,27 @@ tree maps the key to the slot of its newest version:
 The hash table leaves `probe` NULL and takes none of these paths, so its
 call order and times are unchanged. The user view is in
 [LSM-tree key index](../features/kv-lsm-index.md).
+
+### LSM pressure and point reads
+
+Three independent options default off. With `kv_lsm_paced=on`,
+`kv_lsm_admit=on` delays Store and Delete issue to the prior merge deadline.
+Admission delays mutations when a level is overfull or the memtable has at
+most one slot left. An overwrite can therefore also wait. Admission charges
+virtual latency without blocking the host thread. Reads skip admission.
+
+`kv_lsm_bloom=on` builds an eight-bit-per-record, five-probe filter
+per unpinned index page, including tombstones. Point reads and GC lookups
+select the page before checking its filter. Scans visit ordered pages.
+A partial merge copies untouched filter slices and hashes only rewritten
+pages. An allocation failure falls back to normal probing. The next
+successful allocation rebuilds the filters.
+
+`kv_lsm_cache=on` models 64 direct-mapped flash index pages in DRAM. A second
+probe to a candidate fills a slot. A competing resident hit protects the
+resident by clearing the candidate. A partial merge invalidates rewritten
+pages and remaps surviving tags where the destination slot is available.
+A full rebuild clears all tags. Both options contribute to modeled DRAM.
 
 ## Capacity
 
@@ -364,7 +387,7 @@ LUN. It runs at the start of GC and before a Store programs its value.
 
 ### Value GC
 
-`kv_gc_run()` runs at the start of a Store, and with the LSM index at the
+By default `kv_gc_run()` runs at the start of a Store, and with LSM at the
 start of a Delete. It collects victims while the free lines are at or
 below `gc_thres_lines`, or while a Store has too little room:
 
@@ -467,7 +490,17 @@ KV reads only part of the black-box properties:
 | [Mode, capacity and namespaces](../reference/properties.md#mode-capacity-and-namespaces) | `devsz_mb`, `namespaces`, `namespace_sizes`, `namespace_modes` | namespace size, KV next to other modes |
 | [Queues, pollers and interrupts](../reference/properties.md#queues-pollers-and-interrupts) | `mdts` | largest value, retrieve or list one command moves |
 
-The mapping, cache, write buffer and background GC properties do not apply.
+With `kv_gc_idle_ms` above zero, each KV namespace starts a worker that
+sleeps until the free-line count reaches the normal threshold. After the
+configured quiet interval it collects one victim under the namespace lock.
+New activity postpones collection. A pass that gains space can schedule
+another after its modeled completion and another quiet interval. A pass
+that makes no progress waits for new activity. The worker uses the same
+NAND resources, packed-page owners and LSM merge ordering as Store.
+Foreground collection still runs at the forced threshold or when a value
+and its reserve need room. The default of zero starts no worker.
+
+The BlackBox mapping, cache, write buffer and idle GC settings do not apply.
 KV runs the black-box geometry check, but not its capacity check: a
 namespace larger than the NAND still starts, and its value space is clamped
 as above. `meta` and FDP are refused for a KV namespace.
@@ -537,7 +570,6 @@ bytes actually moved.
 - One key-value format: keys up to 16 bytes, values up to 2 MiB.
 - Values are held in host memory as well as in the timing model's page
   states, so a KV namespace costs host memory equal to its value capacity.
-- Value GC runs in the Store that needs room, not in the background.
 - With `kv_pack=off`, a value takes whole pages. Small values then use
   more NAND than their bytes. A Store can get Capacity Exceeded before
   NUSE reaches NSZE. With packing, a record still takes a 32 byte header,
@@ -563,8 +595,6 @@ Refusal messages are listed in the
   from `probe` the time of its lookup reads, as the LSM tree does. Add a
   `kv_index` value and set `s->index` to the new table in
   `kvssd_ftl_alloc()`.
-- **Background GC.** `kv_gc_run()` runs in the command; a timer could run
-  it between commands, as the black-box GC in `hw/femu/bbssd/` does.
 - **More KV formats.** `kvssd_fill_id_ns()` reports one format; additional
   formats need a Format NVM path that changes `kv_key_max` and
   `kv_value_max`.
@@ -573,14 +603,14 @@ Refusal messages are listed in the
 
 | File | Contents |
 | --- | --- |
-| [`hw/femu/kvssd/kvssd.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/kvssd/kvssd.c) | command parsing, registration, init and exit |
-| [`hw/femu/kvssd/kvssd-ftl.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/kvssd/kvssd-ftl.c) | index, value arena, NAND placement, value packing, page owners, value GC, timing, owner check, self-test |
-| [`hw/femu/kvssd/kv-lsm.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/kvssd/kv-lsm.c) | the LSM tree of `kv_index=lsm`: memtable, levels, merges, scan |
-| [`hw/femu/kvssd/kv-pack.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/kvssd/kv-pack.c) | the packed page header of `kv_pack=on`: records, fit, compaction |
-| [`hw/femu/kvssd/kvssd-admin.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/kvssd/kvssd-admin.c) | Identify structures, Key Value Configuration feature |
-| [`hw/femu/kvssd/kvssd.h`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/kvssd/kvssd.h) | `FemuKvssdState`, `FemuKvssdMappingEntry`, `FemuKvIndexOps` |
-| [`hw/femu/bbssd/ftl-media.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-media.c) | `ssd_advance_status()`, the media model KV charges through |
-| [`hw/femu/nvme-admin.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/nvme-admin.c) | Identify and feature routing to the KV handlers |
+| [`hw/femu/kvssd/kvssd.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/kvssd/kvssd.c) | command parsing, registration, init and exit |
+| [`hw/femu/kvssd/kvssd-ftl.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/kvssd/kvssd-ftl.c) | index, value arena, NAND placement, value packing, page owners, value GC, timing, owner check, self-test |
+| [`hw/femu/kvssd/kv-lsm.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/kvssd/kv-lsm.c) | the LSM tree of `kv_index=lsm`: memtable, levels, merges, scan |
+| [`hw/femu/kvssd/kv-pack.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/kvssd/kv-pack.c) | the packed page header of `kv_pack=on`: records, fit, compaction |
+| [`hw/femu/kvssd/kvssd-admin.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/kvssd/kvssd-admin.c) | Identify structures, Key Value Configuration feature |
+| [`hw/femu/kvssd/kvssd.h`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/kvssd/kvssd.h) | `FemuKvssdState`, `FemuKvssdMappingEntry`, `FemuKvIndexOps` |
+| [`hw/femu/bbssd/ftl-media.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-media.c) | `ssd_advance_status()`, the media model KV charges through |
+| [`hw/femu/nvme-admin.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/nvme-admin.c) | Identify and feature routing to the KV handlers |
 
 ## Related pages
 

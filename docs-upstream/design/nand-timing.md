@@ -3,12 +3,12 @@ title: "NAND media and timing model"
 description: "This chapter describes the component that decides how long a flash operation takes in FEMU. It covers the geometry the model works on, the time it charges..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/design/nand-timing.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/design/nand-timing.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/nand-timing.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/design/nand-timing.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/nand-timing.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/design/nand-timing.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -182,7 +182,7 @@ structures, not in the media layer:
 
 | Resource | BBSSD, CSD, KV | ZNS | OCSSD |
 | --- | --- | --- | --- |
-| Channel bus | `ssd_channel.next_ch_avail_time` | `zns_ch.next_ch_avail_time` | `Oc12Ctrl.ch_avail[]` (1.2 only) |
+| Channel bus | `ssd_channel.next_ch_avail_time` | `zns_ch.next_ch_avail_time` | `ch_avail[]` in both versions |
 | LUN (die) | `nand_lun.next_lun_avail_time` | `zns_fc.next_fc_avail_time` (only with `zns_lun_contention`) | `Oc12Ctrl.lun_avail[]`, `Oc20Ctrl.lun_avail[]` |
 | Plane | not kept | `zns_plane.next_plane_avail_time` | not kept |
 
@@ -330,15 +330,30 @@ Two kinds of phase share a channel:
   not advance `ch_avail`, so another die's "now" phase can use the bus before
   the window opens.
 
-Windows that ended before the current operation's `stime` are pruned. A
-channel holds at most `NAND_BUS_RES_MAX` (32) windows; when it is full, the
+The scheduler drops windows ending at or before the current operation's
+`stime` and remembers the last end it dropped. A GC write can be scheduled
+at its read completion before a host read with an earlier timestamp. The
+host read's bus phase must start at or after the remembered end, even
+when the command phase takes no time.
+
+The data and command buses each keep their windows in a circular array.
+Retiring the oldest windows advances the head. Appending a window after
+retirement reuses the free slot without moving the remaining entries.
+A booking inside a gap shifts the shorter side of the array.
+
+A channel holds at most `NAND_BUS_RES_MAX` (32) windows. When it is full, the
 data-out is charged FIFO from `ch_avail` instead. With
-`policy.bus_res_unbounded` (OCSSD 1.2) the list grows and nothing falls back.
+`policy.bus_res_unbounded` the list grows as needed. If growth fails,
+FEMU keeps the new phase at its scheduled time and treats the gap from
+the preceding reservation as busy. At the front of the list it advances
+the earliest permitted start instead. Later transfers can wait longer,
+but existing reservations remain intact. This applies to both buses when
+command and address packets use a separate channel.
 
 A data phase moves one page in `page_xfer_ns`. When the mode sets
 `secs_per_page` and the operation's `NandLoc.xfer_secs`, it moves only those
 sectors and takes `DIV_ROUND_UP(page_xfer_ns * xfer_secs, secs_per_page)`,
-as OCSSD 1.2 charges a partial page.
+as OCSSD charges a partial page.
 
 ```text
  channel 0 bus, cmd/addr 1 us, data 10 us (times in us)
@@ -688,6 +703,22 @@ media layer, with the profile on or off. The values come after the
 fallbacks: a command phase of 0 takes `cmd_addr_ns`, and with the bus off
 every bus phase is 0.
 
+### Channel power admission
+
+On a BBSSD with `die_stats=on`, set `channel_mw` and all three per-operation
+energy costs. Each channel within an FTL has an independent budget. The
+first array phase may start immediately. For subsequent phases the next
+start is at least the preceding start plus the ceiling of energy in nJ
+times 1000 divided by the budget in mW. Multi-plane operations charge
+each plane. Copyback charges both phases. Die waits include admission
+delay. The model limits sustained power and permits an initial burst.
+
+With per-die thermal modeling, `channel_hot_k` doubles that interval for
+a booking whose die is at or above the threshold at admission. The
+temperature estimate uses the ambient temperature plus the cooled die
+rise. Zero disables the cutoff. Shared NAND buses and `io_causes` are
+incompatible with this model.
+
 ## Plane parallelism and multi-plane operations
 
 The array rule decides which operations exclude each other:
@@ -855,6 +886,20 @@ serialized. BBSSD and ZNS run them on the single FTL thread. A device
 with suspend on also leaves the lock-free fast path described in
 [Concurrency](#concurrency).
 
+### Permanent variation and the suspend cutoff
+
+`nand_block_ppm` gives each physical block a repeatable triangular
+array-time offset. It depends on the channel, die, plane, block and
+`nand_timing_seed`. All pages and erase generations of that block share
+the same multiplier. Page jitter and tails apply afterward, followed by
+temperature, wear and throttling. Bus phases and ECC are independent.
+
+`suspend_floor_ns` keeps a new read from opening a suspension if the
+remaining program or erase time is at or below the cutoff. Set it to
+the entry cost to avoid a suspension that cannot improve read time.
+Joining an active read window still costs no additional entry. The
+default cutoff of zero preserves the original behavior.
+
 ## Read priority
 
 With `read_prio` (BBSSD, CSD, KV), a read goes ahead of the programs and
@@ -964,6 +1009,27 @@ the program disturb terms. Realize refuses the paths that program or read
 in batches or through another allocator: `mp_program`, `mp_read`,
 `onfi_cache_read`, `gc_copyback`, KV, FDP, the pSLC tier and the hybrid
 and fast mappings.
+
+## Temperature and wear scaling
+
+Two optional slopes adjust NAND array time at booking. Both default to
+zero. The reference temperature is 300 K. The linear model assumes that
+higher temperatures and more erases increase latency. Choose slopes for
+the emulated device and workload.
+
+```text
+  extra_ppm = min(1000000, max(temperature_K - 300, 0) * nand_temp_ppm_per_k
+                           + block_erases * nand_wear_ppm_per_pe)
+  array_ns += floor(array_ns * extra_ppm / 1000000)
+```
+
+The temperature comes from the controller's `temperature` property or
+its package thermal model. BBSSD and its FTL users and ZNS supply block
+erase counts. Open-Channel supplies temperature only. With wear scaling,
+the slowest plane including its own ECC cost determines a multi-plane
+booking. A change leaves earlier bookings intact. Throttling, power
+states and slow-die factors apply after the slopes. ECC, channel transfer
+and queue waits retain their own costs.
 
 ## ECC read time
 
@@ -1089,6 +1155,24 @@ KV, ZNS, OCSSD and NoSSD namespaces, `mapping=fast` and `mapping=hybrid`
 are refused. The ZNS form of this action, a finish recommended limit or a
 zone active excursion, is not modelled.
 
+### Aging and retry depth
+
+With raw bit error modeling enabled, `rr_depth_ns` adds a linear cost to
+each hard decode attempt. At retry depth k the decoder spends
+`ecc_hard_cw_ns + k * rr_depth_ns` per codeword still needing correction.
+The first pass has depth zero. Recovery level limits still apply.
+
+Two optional factors scale the age used by `rber_age_double_sec`.
+`rber_age_temp_k` doubles effective age for each configured rise in kelvin
+above 300 K, capped at ten doublings. With thermal modeling enabled,
+FEMU integrates the rate across the last 64 controller temperature changes.
+Older intervals use the oldest retained temperature. Checkpoints preserve
+line ages and start a new temperature history on a fresh controller.
+`rber_age_pe` multiplies age by one plus the block's
+erase count divided by the configured count. Both factors compound with
+each other and with independent wear and read-disturb terms. Zero disables
+each factor independently. The model leaves physical erase limits intact.
+
 ## From operations to a completion time
 
 ### The per-operation rule
@@ -1194,9 +1278,9 @@ queues.
   result as a locked read-max-add-store. Any other configuration takes the
   general path, which calls `lock_lun`/`unlock_lun` when the mode provides
   them; BBSSD and ZNS do not.
-- OCSSD 1.2 with channel timing takes the channel's spinlock
-  (`chnl_locks[]`) through `lock_lun`/`unlock_lun`; without it, and OCSSD 2.0,
-  use the compare-and-swap path.
+- OCSSD with channel timing takes the channel's spinlock
+  (`chnl_locks[]`) through `lock_lun`/`unlock_lun`; with the bus off, both
+  versions use the compare-and-swap path.
 
 ## How garbage collection is charged
 
@@ -1266,17 +1350,82 @@ The FTL adds these to a command's latency alongside its NAND operations:
 
 ## Host link and firmware CPU
 
+### Controller admission limits
+
+Set `rw_mbps_limit` and `rw_iops_limit` for combined Read and Write traffic.
+Use `write_mbps_limit` and `write_iops_limit` to cap Writes separately.
+For example, `rw_mbps_limit=500,write_mbps_limit=100` lets Reads use up
+to 500 MB/s when there are no Writes. At 100 MB/s
+of Writes, Reads can use the remaining 400 MB/s. MB means 1,000,000 data
+bytes, excluding metadata. Each zero setting disables that limit by default.
+
+The controller starts with empty buckets at Ready and earns credit on the
+I/O clock. Each bucket holds one millisecond of credit or one maximum
+transfer (one operation for IOPS), whichever is larger. With unlimited MDTS
+the transfer ceiling is 4 GiB minus one byte, so idle time can allow large
+bursts. Reset discards credit. These limits govern admission before media,
+link and firmware delays. Completions may bunch together.
+
+By default all namespaces and pollers on the controller share credit.
+With `rate_per_ns=on`, each namespace has its own copy of all four limits,
+wait lists and lock. Pollers serving the same namespace share its credit.
+FEMU allocates budgets beyond namespace 1 on first eligible I/O. Credit
+accrues from controller start and survives a detach until controller reset.
+Two namespaces limited to 500 MB/s each may thus admit 1000 MB/s in total.
+This isolates admission budgets. Media and firmware can still contend,
+and commands on a single SQ retain submission order.
+
+With `rate_per_ns=on`, `controller_mbps_limit` and
+`controller_iops_limit` add aggregate limits above the namespace limits.
+For example, `rw_mbps_limit=500,controller_mbps_limit=800` allows either
+namespace up to 500 MB/s and both together up to 800 MB/s. Each zero
+disables that limit. The controller buckets use the same burst sizes
+and reset rules as the namespace buckets.
+
+A namespace enters the controller queue only after its local budget can
+pay for a command. It holds one position regardless of the number of SQs.
+Urgent requests precede ordinary ones at both levels. A grant spends both
+budgets together. An aborted or withdrawn reservation spends neither.
+A namespace that has just received a grant rejoins at the tail when it
+has another eligible command.
+
+A waiting SQ
+keeps its command at the head. Within each of the urgent and ordinary
+groups, queues wait in arrival order. WRR urgent queues go first. A Read
+can pass a waiting Write if it preserves the Write's earliest admission
+time. Under contention this ordering can change observed WRR proportions.
+
+A poller can skip fetching a waiting command until its turn and earliest
+refill time. An Abort or Sanitize Namespace mark or a change in logical
+block size forces a fresh fetch. With end-of-life admission enabled the
+poller checks the media reserve on every attempt.
+Only the first queue and a potential passing reader need to compete
+for the controller lock. The poller rechecks the live queue order and
+balances before making a grant. Queue removal and namespace retirement
+publish the next candidates without resetting other queues' credit.
+
+Only standalone block Read and Write on NoSSD, BBSSD, ZNS and NVM CSD
+use these host settings. Fused pairs, Zone Append, Copy and KV commands
+are outside the model. Commands rejected later during execution can still
+consume credit. There is no guest feature or log page for these settings.
+
+### Link and firmware timing
+
 Both are off by default. A read pays the link in `nvme_process_cq_cpl()` in
 `hw/femu/nvme-io.c`, after the media latency is in `expire_time`. A write
 that passes the rule below pays it at submit, before the FTL books its
-programs. The firmware cost is charged in `nvme_process_cq_cpl()` for every
-command.
+programs. Failed commands skip deferred link transfers and keep any
+transfer already booked at submission. The firmware cost applies to
+every command on the ring path regardless of status.
 
 | Model | Applies to | Computation |
 | --- | --- | --- |
 | Link transfer (`pcie_bandwidth_mbps`) | NVMe Read and Write (opcodes 01h and 02h) in BBSSD, CSD, KV, ZNS and NoSSD; KV store and retrieve share those opcodes and use the bytes moved. Not Zone Append, and not the Open-Channel vector commands, so OCSSD 1.2 never pays it | `trans = bytes * 1000 / MBps` ns. One queue per direction: writes on `pcie_rx_next_avail_time`, reads on `pcie_tx_next_avail_time`. Read: `start = max(queue, expire)`. Write, where the rule below allows it: `start = max(queue, submit)`, and the FTL start moves to the transfer end; other writes as a read. Both: `queue = start + trans` |
 | Propagation (`pcie_prop_delay_ns`) | same | `expire = queue + delay`; does not occupy the queue |
 | Firmware CPU (`fw_cpu_ns`, `fw_read_ns`, `fw_write_ns`, `fw_other_ns`, `fw_cores`) | Read (`fw_read_ns`), Write and Zone Append (`fw_write_ns`), each falling back to `fw_cpu_ns` when 0; every other I/O command, the Open-Channel vector commands included, pays `fw_other_ns` | `fw_cores` modelled cores: the command takes the core free soonest, `start = max(core, expire)`, `core = start + cost`, `expire = core` |
+
+Controller reset drops outstanding reservations on both link directions,
+the firmware cores and the inline encryption engine.
 
 A write's data crosses the link before the media can program it. So the
 write books its transfer when it passes its checks, and the FTL starts at
@@ -1316,26 +1465,27 @@ and the LUN rule (`oc12_media_init()`, `oc20_media_init()`):
   `max(now, busy) + time`. Times come from the `flash_type` table: 1.2 as a
   table by page type, 2.0 as flat lower-page times (by page type with
   `oc20_page_types`).
-- Open-Channel 1.2 with channel timing uses the staged bus with no command,
+- Open-Channel with channel timing uses the staged bus with no command,
   address or status phase: `bus_now()` for a program's data-in and
   `bus_later()` for a read's data-out.
 - A write moves its data over the channel, then programs the chip. A read
   occupies the chip, then moves its data out. Erase charges each chip in the
   address list.
-- Open-Channel 1.2 charges a channel transfer only with
-  `oc12_channel_timing=on`: `ch_xfer_lat` ns per page, or the table value
-  for `flash_type` when it is 0, scaled by the sectors used out of
-  `lsecs_per_pg`. Open-Channel 2.0 charges no channel time and uses page
-  type 0 unless `oc20_page_types` is on.
+- Enable channel timing with `oc12_channel_timing=on` for 1.2 or
+  `oc20_channel_timing=on` for 2.0. Each charges `ch_xfer_lat` ns per page,
+  or the table value for `flash_type` when it is 0, scaled by the sectors
+  used out of `lsecs_per_pg`. Open-Channel 2.0 uses page type 0 unless
+  `oc20_page_types` is on.
 - Open-Channel 1.2 charges one chip operation per NAND page of the address
   list. Open-Channel 2.0 groups addresses that differ only in the sector
   field, which spans the whole chunk, so a run of consecutive sectors in one
-  chunk pays one chip operation whatever its length.
+  chunk pays one chip operation by default. With either OC 2.0 timing option,
+  a NAND page boundary also starts a new run.
 - The latency is `max over operations of (done - stime)`, written straight
   into `expire_time` in the poller (`oc12_advance_status()`,
   `oc20_advance_status()`).
-- Open-Channel 1.2 keeps its data-out windows in an unbounded list per
-  channel (`policy.bus_res_unbounded`), where the other modes cap it at 32.
+- Both versions keep their data-out windows in an unbounded list per
+  channel (`policy.bus_res_unbounded`).
 
 ## Runtime switches
 
@@ -1524,19 +1674,16 @@ make -C hw/femu/tests check
   copyback changes only timing.
 - Program suspend for programs, or erase suspend by another erase. Only reads
   suspend.
-- Per-die power or thermal limits, and temperature-dependent NAND
-  physics. The package thermal model (`thermal_tau_ms`, `thermal_r`)
-  reports a temperature; with `throttle=on` it stretches the array time
-  of bbssd and CSD media as a device-wide pacing factor. Energy is charged
-  when an operation is booked, and the policy stops while the VM pauses.
+- Per-die temperature and nonlinear temperature effects. The package
+  thermal model uses one composite temperature. Energy is charged when an
+  operation is booked, and the policy stops while the VM pauses.
 - Plane-level parallelism for BBSSD and CSD programs, and for KV reads and
   programs (the rule is per LUN). `plane_reads=on` lets BBSSD and CSD reads
-  on different planes overlap, with the plain channel model only. The
-  channel bus for OCSSD 2.0.
+  on different planes overlap, with the plain channel model only.
 - PLC outside ZNS. ZNS accepts PLC with times you supply; BBSSD resets
   `nand_cell_type=5` to 0 and OCSSD refuses `flash_type=5`.
-- Queueing inside the controller other than the link and the single
-  firmware core: there is no DRAM bandwidth or NAND controller queue model.
+- Per-bank controller DRAM timing and a separate NAND controller queue.
+  The optional `dram_mbps` model shares one buffer port across queues.
 - Timing accuracy below the poller sweep. A completion is posted on the first
   sweep after it is due, and a poller without its own host core adds delay.
 
@@ -1571,18 +1718,18 @@ make -C hw/femu/tests check
 
 | File | What it holds |
 | --- | --- |
-| [`hw/femu/nand/nand-media.h`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/nand/nand-media.h) | Media layer types and API: `NandLoc`, `NandMediaTiming`, `NandMediaPolicy`, `NandTimelineOps`, `nand_media_op()`, `nand_media_multiplane()`, `nand_media_copyback()` |
-| [`hw/femu/nand/nand-media.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/nand/nand-media.c) | Array time, rules, bus booking (`bus_now()`, `bus_later()`), suspend, ECC, multi-plane, copyback |
-| [`hw/femu/nand/nand.h`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/nand/nand.h), [`nand.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/nand/nand.c) | Cell-type timing tables, page pairing tables, rated P/E cycles |
-| [`hw/femu/bbssd/ftl-media.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-media.c) | BBSSD adapter: `bb_decode_loc()`, `bb_nand_media_init()`, `ssd_advance_status()`, `ssd_advance_status_multiplane()`, `bb_nand_media_refresh_timing()` |
-| [`hw/femu/bbssd/ftl-geom.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-geom.c) | Geometry checks and parameter copy (`bb_check_geometry()`, `ssd_init_params()`) |
-| [`hw/femu/bbssd/ftl-datapath.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-datapath.c) | Host read and write: per-page operations and max latency |
-| [`hw/femu/bbssd/ftl-line-gc.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/ftl-line-gc.c) | Write pointer order, GC reads, programs and multi-plane erase |
-| [`hw/femu/bbssd/bb.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/bbssd/bb.c) | 0xEF handler (`bb_flip()`, `bb_flip_apply()`) |
-| [`hw/femu/zns/zftl.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/zns/zftl.c) | ZNS adapter, write cache flush, zone reset erase |
-| [`hw/femu/zns/zns.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/zns/zns.c), [`zns.h`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/zns/zns.h) | ZNS timing values and property overrides (`zns_init_params()`) |
-| [`hw/femu/ocssd/oc-timing.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/ocssd/oc-timing.c) | OCSSD `flash_type` times, geometry check, 0xEE |
-| [`hw/femu/ocssd/oc12.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/ocssd/oc12.c), [`oc20.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/ocssd/oc20.c) | OCSSD per-command timing (`oc12_advance_status()`, `oc20_advance_status()`) |
-| [`hw/femu/femu.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/femu.c) | FTL thread: `expire_time += latency`; timing properties |
-| [`hw/femu/nvme-io.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/nvme-io.c) | `stime` stamp, host link and firmware CPU models, priority queue and completion |
-| [`hw/femu/tests/unit/test-nand-media.c`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/tests/unit/test-nand-media.c) | Media layer unit tests |
+| [`hw/femu/nand/nand-media.h`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/nand/nand-media.h) | Media layer types and API: `NandLoc`, `NandMediaTiming`, `NandMediaPolicy`, `NandTimelineOps`, `nand_media_op()`, `nand_media_multiplane()`, `nand_media_copyback()` |
+| [`hw/femu/nand/nand-media.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/nand/nand-media.c) | Array time, rules, bus booking (`bus_now()`, `bus_later()`), suspend, ECC, multi-plane, copyback |
+| [`hw/femu/nand/nand.h`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/nand/nand.h), [`nand.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/nand/nand.c) | Cell-type timing tables, page pairing tables, rated P/E cycles |
+| [`hw/femu/bbssd/ftl-media.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-media.c) | BBSSD adapter: `bb_decode_loc()`, `bb_nand_media_init()`, `ssd_advance_status()`, `ssd_advance_status_multiplane()`, `bb_nand_media_refresh_timing()` |
+| [`hw/femu/bbssd/ftl-geom.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-geom.c) | Geometry checks and parameter copy (`bb_check_geometry()`, `ssd_init_params()`) |
+| [`hw/femu/bbssd/ftl-datapath.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-datapath.c) | Host read and write: per-page operations and max latency |
+| [`hw/femu/bbssd/ftl-line-gc.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/ftl-line-gc.c) | Write pointer order, GC reads, programs and multi-plane erase |
+| [`hw/femu/bbssd/bb.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/bbssd/bb.c) | 0xEF handler (`bb_flip()`, `bb_flip_apply()`) |
+| [`hw/femu/zns/zftl.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/zns/zftl.c) | ZNS adapter, write cache flush, zone reset erase |
+| [`hw/femu/zns/zns.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/zns/zns.c), [`zns.h`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/zns/zns.h) | ZNS timing values and property overrides (`zns_init_params()`) |
+| [`hw/femu/ocssd/oc-timing.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/ocssd/oc-timing.c) | OCSSD `flash_type` times, geometry check, 0xEE |
+| [`hw/femu/ocssd/oc12.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/ocssd/oc12.c), [`oc20.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/ocssd/oc20.c) | OCSSD per-command timing (`oc12_advance_status()`, `oc20_advance_status()`) |
+| [`hw/femu/femu.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/femu.c) | FTL thread: `expire_time += latency`; timing properties |
+| [`hw/femu/nvme-io.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/nvme-io.c) | `stime` stamp, host link and firmware CPU models, priority queue and completion |
+| [`hw/femu/tests/unit/test-nand-media.c`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/tests/unit/test-nand-media.c) | Media layer unit tests |

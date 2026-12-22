@@ -3,12 +3,12 @@ title: "Key-value SSD (KV)"
 description: "KV mode (femu_mode=5) emulates an SSD with the NVMe Key Value command set. The namespace stores values under keys instead of blocks at addresses: the host..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/modes/kvssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/modes/kvssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/modes/kvssd.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/modes/kvssd.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/modes/kvssd.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/modes/kvssd.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -147,10 +147,12 @@ namespace with more than about 130 MiB of usable flash gets the top of
 that holds the index. In FEMU the index is a table in host DRAM:
 
 ```
- hash index: K keys --> K + K/3 + 1 slots * 64 bytes  (about 85 B a key)
-             K = 4194303 (the automatic top) --> about 341.3 MiB
+ hash index: K keys --> K + K/3 + 1 slots * 48 bytes  (about 64 B a key)
+             K = 4194303 (the automatic top) --> about 256 MiB
  kv_pack=off without kv_max_keys: the old table, K + 1 slots
  a page of the table costs host memory only when a key lands in it
+ a single NAND page address fits inside the slot
+ larger values allocate an additional vector of 8 bytes per page
 ```
 
 `kv_max_keys=N` (1 to 1610612735) sets the limit of each KV namespace.

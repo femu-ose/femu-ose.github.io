@@ -3,12 +3,12 @@ title: "LSM-tree key index for KV namespaces"
 description: "A key-value namespace keeps a device index from each key to the place of its value. By default this index is an open-addressed hash in device DRAM. With..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/features/kv-lsm-index.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/features/kv-lsm-index.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/features/kv-lsm-index.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/features/kv-lsm-index.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/features/kv-lsm-index.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/features/kv-lsm-index.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -57,6 +57,7 @@ same against both indexes.
 | `kv_index` | `hash` | `hash`, `lsm` | the key index of every KV namespace of the controller |
 | `kv_lsm_memtable_keys` | 1024 | 16 to 65536 | records the DRAM memtable holds before it flushes |
 | `kv_lsm_size_ratio` | 10 | 2 to 64 | level `i` holds `memtable_keys * ratio^i` records |
+| `kv_lsm_paced` | off | on or off | spread level merges across commands and idle intervals |
 | `kv_lsm_pinned_levels` | 1 | 0 to 24 | top levels held whole in DRAM, with no flash I/O |
 
 The default memtable size is the 1024 keys of PinK. Each KV namespace has
@@ -134,6 +135,23 @@ takes none either, unless it runs value GC.
   not in that command's latency.
 - Later commands on the same LUNs wait behind it. A device that cannot
   merge as fast as the host writes shows this in every command.
+
+### Pacing level merges
+
+By default a flush merges all overfull levels immediately. With
+`kv_lsm_paced=on`, each successful Store or Delete schedules at most one
+level merge in addition to any mandatory memtable flush. The scheduler
+chooses the highest ratio of records to capacity, preferring the deeper
+level on a tie. Deferred runs remain searchable. A merge that cannot
+allocate output pages stays pending for retry. A full-tree merge to
+recover space can still run under pressure.
+
+Set `kv_gc_idle_ms` to let the existing idle worker drain one pending
+level per quiet interval when value GC has no victim to collect. Zero
+leaves pending work for later commands. Merge I/O waits for previous
+outputs across commands. Use the level counts and capacities in
+`query-femu` to see the backlog. Pacing bounds the number of level merges
+per step, while the size of a single merge still depends on key overlap.
 
 ### Old values stay on flash until the tree drops them
 
@@ -235,7 +253,7 @@ the health log and of log page C0h includes the index.
 | Message | Cause and fix |
 | --- | --- |
 | `kv_index=X is not hash or lsm` | Use `hash` or `lsm`. |
-| `kv_lsm_memtable_keys, kv_lsm_size_ratio and kv_lsm_pinned_levels need kv_index=lsm` | A knob other than its default with the hash index. |
+| `kv_lsm_memtable_keys, kv_lsm_size_ratio, kv_lsm_paced and kv_lsm_pinned_levels need kv_index=lsm` | A knob other than its default with the hash index. |
 | `kv_lsm_memtable_keys=N is not 16 to 65536` (and the other ranges) | Use a value in the range of the table above. |
 | `kv_index=lsm and the kv_lsm_* knobs need a key-value namespace ...` | The device has no KV namespace. |
 | `FEMU kvssd: kv_index=lsm needs a page of at least 32 bytes` | Use a larger `secsz` or `secs_per_pg`. |

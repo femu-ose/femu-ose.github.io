@@ -3,12 +3,12 @@ title: "NAND profiles"
 description: "A NAND profile is a small versioned file that states the base timing of one NAND chip. bbssd, CSD, KV and ZNS read the same file, so one study can name the..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/features/nand-profiles.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/features/nand-profiles.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/features/nand-profiles.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/features/nand-profiles.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/features/nand-profiles.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/features/nand-profiles.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -69,7 +69,7 @@ source.read_ns = Example datasheet rev 2, Table 12; tR max at 25 C
   the key.
 
 `query-femu` lists the seven values in `nand-profile-values`, in the
-order of their lines. Each entry holds the value realize used, its line,
+order of their lines. Each entry holds the active value, its line,
 and its source when the file has one. A time reads in canonical form:
 `0040000` reads `40000`. Realize keeps a copy, so a later change to the
 file does not change the reply.
@@ -79,6 +79,28 @@ file does not change the reply.
  file line 7: source.read_ns = Table 12       "line": 6, "source-line": 7,
                                               "source": "Table 12"}
 ```
+
+## Changing timing during a run
+
+Start with `nand_profile` and issue `femu-reload-nand` over QMP. Omit
+`file` to reread the current profile or supply a new one. Omit `path`
+when the machine has one FEMU controller.
+
+```json
+{"execute":"femu-reload-nand","arguments":{"path":"/machine/peripheral/femu0","file":"next.nprof"}}
+```
+
+The new profile must keep the NAND type and the channel model. A staged
+bus has at least one nonzero bus phase. Any of the six times can change
+within that constraint. FEMU parses the whole file before pausing I/O.
+A failed reload leaves all namespaces and the current file selection
+unchanged.
+
+The update takes effect at the next media booking on every namespace.
+Requests already booked finish at their original times. Die and channel
+reservations, data, mappings, wear and open zones survive. ZNS still
+multiplies page program time by wordline width and recalculates its SLC
+timing cap. `query-femu` reports the new profile and effective times.
 
 ## Rules
 

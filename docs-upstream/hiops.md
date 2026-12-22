@@ -3,12 +3,12 @@ title: "FEMU high-IOPS (NoSSD) \u2014 optimizations, results, and reproduction"
 description: "This document describes a set of optimizations that let FEMU's NoSSD mode (-device femu with no FTL \u2014 an SCM/NVRAM-style zero-latency device) sustain high..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/HIOPS.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/HIOPS.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/HIOPS.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/HIOPS.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/HIOPS.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/HIOPS.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -19,17 +19,23 @@ high IOPS for a single VM, the configuration that achieves it, and a complete
 reproduction harness.
 
 On a 2-socket Intel Xeon Gold 6548Y+ host (Emerald Rapids, 64 physical / 128
-logical cores), a **single FEMU VM** sustains, for 512 B random reads:
+logical cores, `mitigations=on`, 2 MiB hugepages), FEMU sustains the following
+measured peak random-read throughput:
 
-| Workload driver | 512 B | 4 KiB |
+| Configuration | 512 B | 4 KiB |
 |---|---|---|
-| **SPDK** (bdevperf) | **80.0M IOPS** | 37.1M (145 GB/s) |
-| **fio** (SPDK plugin) | **63.5M IOPS** | 34.3M (141 GB/s) |
-| fio (kernel io_uring) | 3.2M | 3.0M |
+| **Single VM, kernel `io_uring_cmd`** (104 vCPUs + 18 pollers, true interrupts) | **103.74M IOPS** (49.7 us) | 36.35M (148.9 GB/s) |
+| **Single VM, kernel `io_uring_cmd`** (60 vCPUs + 30 pollers, true interrupts) | 63.50M IOPS (45.9 us) | **60.48M (247.7 GB/s)** (49.9 us) |
+| **Single VM, SPDK `bdevperf`** (32 phys cores/socket) | **63.99M IOPS** | **56.57M (231.7 GB/s)** |
+| **2 VMs, local-NUMA kernel `io_uring_cmd`** (40 vCPUs + 20 pollers/socket) | 89.87M IOPS | **75.24M (308.2 GB/s)** |
+| **2 VMs, local-NUMA SPDK `bdevperf`** (32 reactors + 16 pollers/socket) | **141.88M IOPS** | **81.21M (332.6 GB/s)** |
+| **4 VMs, local-NUMA SPDK `bdevperf`** (96 reactors + 32 pollers total) | **237.60M IOPS** | 43.41M (177.8 GB/s) |
+| **Single VM, full BBSSD FTL** (512-LUN ZNAND 3/20 us, 16 ns, 8 FTL workers, 24 pollers, 48 vCPUs, `io_uring_cmd`) | **43.88M IOPS** | **28.88M (118.3 GB/s)** |
+| **2 VMs, local-NUMA full BBSSD FTL** (1,024-LUN ZNAND 3/20 us, 32 vCPUs + 16 pollers + 8 FTL workers/socket, `io_uring_cmd`) | **60.71M IOPS** | **29.27M (119.9 GB/s)** (21.16M / 86.7 GB/s write) |
 
-All write/verify runs pass (`crc32c`, 0 miscompares). 4 KiB is bounded by the
-host's cross-socket memory bandwidth (~141–145 GB/s); the 512 B figure is the
-protocol-path headline.
+All write/verify runs pass (`crc32c`, 0 miscompares). 4 KiB throughput is
+bounded by host DDR5 memory copy bandwidth (~218–232 GB/s cross-socket,
+~308–333 GB/s local-NUMA across two sockets).
 
 ## What's included
 
@@ -39,10 +45,15 @@ no effect on bbssd/zns/ocssd/csd.
 
 | Area | Change |
 |---|---|
-| Shadow doorbell | Publish the dbbuf eventidx one slot behind the ring position so the guest actually suppresses its SQ-tail / CQ-head doorbell MMIO (each a VM-exit). FEMU busy-polls, so it never needs the notification. |
+| Shadow doorbell | Publish the dbbuf eventidx one slot behind the ring position so the guest actually suppresses its SQ-tail / CQ-head doorbell MMIO (each a VM-exit), and cache `last_eventidx` per queue so idle/unchanged sweeps avoid touching the guest cache line. |
 | Scaling | Shard the per-I/O accounting into cacheline-isolated per-poller counters (removes a shared-line ping-pong across pollers/sockets). |
 | Scaling | Decouple poller threads from queues: `poller_ratio` lets M pollers each sweep a round-robin shard of N≥M queues (default 1 = one poller per queue). |
-| NoSSD fast path | Complete zero-latency NoSSD I/O inline in the SQ sweep (`hiops_inline`, default on) instead of bouncing it through the FTL ring + priority queue; single-PRP transfers copy directly and skip the sglist allocation. |
+| NoSSD fast path | Complete zero-latency NoSSD I/O inline in the SQ sweep (`hiops_inline`, default on) via `nvme_nossd_inline_burst()`: batch SQ head, CQ tail/phase, poller counters, and interrupt-coalescing updates across each burst without per-I/O `NvmeRequest` allocation or CQ head polling, and skip `nvme_process_cq_cpl()` when no ring/heap/backlog/IC work is pending. |
+| Direct DMA copy | Cache guest-RAM GPA-to-HVA sections at dataplane start (`hiops_rawmap`, default on) for direct 1-or-2 PRP copies in both NoSSD and BBSSD (automatically bypassed under `migratable=on`, TCG, vIOMMU, or fuzzing). |
+| BBSSD ring & FTL scaling | Lock-free per-domain `to_ftl_w[slot]` rings (`ftl_workers`), batched SQ->FTL submission enqueues (`NvmeFtlBatch`), coalesced same-poller FTL->poller returns (`femu_ftl_run_domain_batch`), inline `femu_ring_count()`/`enqueue()`/`dequeue()`, and an already-due completion fast path bypassing `pqueue` for ultra-low-latency NAND. |
+| Poller quiesce | Amortize the poller quiesce handshake in busy-poll mode, removing two per-sweep full memory barriers (`smp_mb()`) from every mode's poller loop. |
+| Backend TLB | Prefer explicit 2 MiB hugetlb backing (falling back to anonymous heap + `MADV_HUGEPAGE`) for the internal DRAM backend. |
+| Block data mapping | NoSSD, BBSSD and ZNS use stack storage for direct PRP pairs without a CMB and for single data-block SGLs. |
 | NUMA placement | `FEMU_MBE_INTERLEAVE=<node>` binds the emulated-SSD backend buffer to a NUMA node — the device half of strict socket isolation. |
 
 ## The configuration that achieves it
@@ -75,6 +86,27 @@ and the measurement (SPDK bdevperf or fio-on-SPDK). See
 `femu-scripts/hiops/README.md` for the host kernel cmdline, the guest-image
 prerequisites (SPDK + fio build), and the run commands. A simpler single-socket
 runner for casual use is `femu-scripts/run-nossd-hiops.sh`.
+
+## PMU, microarchitecture, and hypervisor profile
+
+Hardware PMU telemetry (`perf stat` + `kvm:*` tracepoints) on the 60-vCPU +
+30-poller Emerald Rapids run (63.50M IOPS @512 B / 60.48M IOPS = 247.7 GB/s
+@4 KiB) confirms that QEMU/KVM virtualization overhead is effectively
+eliminated on the I/O hot path:
+
+- **Hypervisor exits:** `kvm:kvm_mmio` = 0–10 exits over 3 s (EventIdx
+  shadow-doorbell suppression eliminates >99.9999% of doorbell VM-exits);
+  `kvm:kvm_inj_virq` = 0 (Intel APICv posted interrupts deliver MSI-X
+  completions without VM-exits).
+- **TLB & branches:** 2 MiB hugepages keep `dTLB-load-misses` (~19k/3 s) and
+  `branch-misses` (0.04%–0.13%) negligible.
+- **Memory & ISA:** At 4 KiB, poller IPC is 0.16 with an 86.9% LLC miss rate —
+  100% bounded by DRAM/UPI payload copy bandwidth. A/B testing on Emerald
+  Rapids confirmed glibc's IFUNC `__memmove_avx512_unaligned_erms` (AVX-512
+  for 512 B, FSRM/ERMS `rep movsb` for >= 2 KiB: **247.7 GB/s**) beats both
+  explicit cacheable AVX-512 loops (231.6 GB/s) and non-temporal
+  `_mm512_stream_si512` + `_mm_sfence()` (102.8 GB/s, which evicts the
+  L3-resident `--fixedbufs` guest buffer pool and stalls on WC drain).
 
 ## Notes
 

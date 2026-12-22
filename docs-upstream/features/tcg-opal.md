@@ -3,12 +3,12 @@ title: "TCG Opal self-encrypting drive (x-opal)"
 description: "x-opal=on makes FEMU answer as a TCG Opal 2 drive. The guest sends TCG commands with NVMe Security Send (81h) and Security Receive (82h). The feature is..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/features/tcg-opal.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/features/tcg-opal.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/features/tcg-opal.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/features/tcg-opal.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/features/tcg-opal.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/features/tcg-opal.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -156,7 +156,8 @@ Lock rules:
 x-opal works with one NoSSD or page-mapped BlackBox namespace without
 metadata. These properties refuse it: a femu-subsys, CXL, CSD, `ns_mgmt`,
 `power_loss`, `sanitize_ns`, `ns_wp` and `persist_file` settings. The
-state lives in memory, so it ends with QEMU. `x-opal-mpa` needs
+state lives in memory, so it ends with QEMU. `femu-save-data` also
+refuses an x-opal device. `x-opal-mpa` needs
 `x-opal`.
 
 ## Example

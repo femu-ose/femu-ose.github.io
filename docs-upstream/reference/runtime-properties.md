@@ -3,12 +3,12 @@ title: "Runtime properties and counters"
 description: "QOM properties that a running device exposes. Read and set them through QMP at /machine/peripheral/<id>, where <id> is the id= given on -device:"
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/reference/runtime-properties.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/runtime-properties.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/runtime-properties.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/reference/runtime-properties.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/runtime-properties.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/runtime-properties.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -32,11 +32,23 @@ or in the HMP monitor with `qom-get` and `qom-set`. Event counters are cleared b
 | `simulate-power-loss` | `bool` | Write-only: setting true on a realized controller with power_loss=on drops the write buffer and resets the controller as a power cut would |
 | `plp-health` | `uint32` | with plp=on: the hold-up energy now, 0 to 65534 percent; the next check (at enable and every C6h minutes) fails the protection below 1, and a cut below 1 keeps nothing |
 
+### I/O trace capture
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `io-trace-active` | `bool` | with io_trace=FILE: true captures completions; setting false pauses capture and flushes buffered CSV lines to disk without unplugging |
+
 ### ANA path state
 
 | Property | Type | Description |
 | --- | --- | --- |
 | `ana-state` | `string` | with ana=on: "g:s" sets the ANA state of group g (the namespace ID) through this controller: 1 Optimized, 2 Non-Optimized, 3 Inaccessible, 4 Persistent Loss; reading lists every group |
+
+### Queue arbitration
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `grant-bytes` | `uint32` | End each submission queue grant after at least this many payload bytes, subject to the command burst and credits. Zero disables |
 
 ### Slow die
 
@@ -51,6 +63,7 @@ or in the HMP monitor with `qom-get` and `qom-set`. Event counters are cleared b
 | Property | Type | Description |
 | --- | --- | --- |
 | `cache-ways` | `uint32` | Entries per cache set, non-zero and dividing cache-pages (1 is direct mapped); default 16, and a qom-set at run time writes back and rebuilds the cache |
+| `cache-rehash-ways` | `uint32` | Non-destructive runtime associativity resize: re-indexes resident pinned, hot, and cold cache entries into the new set geometry without flushing the cache |
 | `prefetch-degree` | `uint32` | Up to this many pages inserted into the cache after each demand miss, at most the media page count, with no NAND read; default 0, changeable with qom-set |
 | `prefetch-stride` | `uint32` | Distance in pages from a missed page to the first prefetched page, at most the media page count; default 1, changeable with qom-set |
 
@@ -61,6 +74,7 @@ or in the HMP monitor with `qom-get` and `qom-set`. Event counters are cleared b
 | `der-ratio` | `uint64` | Run time only: direct-map this fraction of pages, one of 0, 50, 75, 90, 95, 97, 98, 99, 995 (99.5%), 999 (99.9%) or 100 percent; needs der other than off and no uncached ranges, and der=memslot refuses a ratio whose unmapped gaps outnumber the free aliases |
 | `control-command` | `uint64` | Run time only: writing runs that experiment control command with control-argument before qom-set returns; reading gives the last command |
 | `control-argument` | `uint64` | Argument for the next control-command write; reading gives the last argument used, which a Get LSA control command also sets |
+| `checkpoint-save` | `string` | Write-only file name for a cold checkpoint of stopped, detached media after flush-cache |
 | `control-status` | `uint64` | Read-only result of the last control command: 0 success, 1 error, 2 a Get LSA command still queued |
 | `flush-cache` | `bool` | Write-only: true revokes direct mappings, writes dirty pages back, drops unpinned pages and waits for the modelled media time |
 | `stats-reset` | `bool` | Write-only: true copies the counters to the last-* properties, then clears the event counters |
@@ -73,6 +87,7 @@ or in the HMP monitor with `qom-get` and `qom-set`. Event counters are cleared b
 
 | Property | Type | Description |
 | --- | --- | --- |
+| `cold-hits` | `uint64` | Read-only event counter: probationary hits before promotion in the adaptive cache |
 | `cache-entries` | `uint64` | Read-only gauge: pages resident in the cache, pinned ones included |
 | `cache-hits` | `uint64` | Read-only event counter: MMIO page lookups that found a resident page |
 | `cache-misses` | `uint64` | Read-only event counter: MMIO page lookups that missed, including accesses with no cache |
@@ -108,6 +123,10 @@ or in the HMP monitor with `qom-get` and `qom-set`. Event counters are cleared b
 | `gc-stalls` | `uint64` | Read-only: media requests, linked NVMe and device DMA ones included, that waited for timed forced garbage collection to free a line; refreshed with media-writes; stats-reset keeps it |
 | `gc-stall-ns` | `uint64` | Read-only: total ns from the start of those requests to the end of the collection they waited for, on every LUN; stats-reset keeps it |
 | `gc-stall-max-ns` | `uint64` | Read-only: the longest of those waits in ns; one over a second warns once per device; stats-reset keeps it |
+| `qos-cxl-ns` | `uint64` | Read-only: CXL media admission queue and service time in ns |
+| `qos-nvme-ns` | `uint64` | Read-only: NVMe media admission queue and service time in ns |
+| `qos-cxl-bytes` | `uint64` | Read-only: CXL bytes charged to media-mbps |
+| `qos-nvme-bytes` | `uint64` | Read-only: NVMe bytes charged to media-mbps |
 | `dma-accesses` | `uint64` | Read-only: accesses made inside another device's MMIO handler or bottom half, typically its DMA; served without waiting, they never fill the cache and are not cache hits or misses |
 | `dma-media-ops` | `uint64` | Read-only: media operations queued for dma-accesses to uncached pages, one per run of consecutive accesses to a page within one MMIO handler or bottom half, plus one per run of writes to a page whose write-back is in progress; nobody waits for them; stays 0 with ftl=off |
 | `dma-media-time-ns` | `uint64` | Read-only: modelled media time of dma-media-ops, not part of media-time-ns; a refused program counts in media-full |
@@ -164,4 +183,5 @@ or in the HMP monitor with `qom-get` and `qom-set`. Event counters are cleared b
 | --- | --- | --- |
 | `invalidations` | `uint64` | Read-only: generation count bumped by PCI configuration writes, component register writes, every mailbox command other than a control Get LSA, and reset; each revokes all direct mappings |
 | `nvme-drops` | `uint64` | Read-only: resident pages a linked NVMe write, copy or deallocate dropped or cleaned |
+| `nvme-link-blocks` | `uint64` | Read-only: written logical blocks inherited at the last NVMe attach |
 | `log-dropped` | `uint64` | Read-only: statistics appends refused, I/O logs closed at log-limit and SPT dumps truncated |

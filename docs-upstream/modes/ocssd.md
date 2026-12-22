@@ -3,12 +3,12 @@ title: "Open-Channel SSD (OCSSD)"
 description: "OCSSD mode (femu_mode=0) emulates an Open-Channel SSD, also called a \"white-box\" SSD. The device has no FTL. The host sees the NAND geometry (channels or..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/modes/ocssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/modes/ocssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/modes/ocssd.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/modes/ocssd.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/modes/ocssd.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/modes/ocssd.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -79,7 +79,7 @@ expands it to:
 
 Properties: [OCSSD](../reference/properties.md#ocssd-open-channel). The
 BlackBox geometry and timing properties do not apply, except `ch_xfer_lat`
-with `oc12_channel_timing`.
+with `oc12_channel_timing` or `oc20_channel_timing`.
 
 ### Geometry
 
@@ -93,13 +93,20 @@ with `oc12_channel_timing`.
 - `lsec_size` and `lmetasize`: sector and out-of-band metadata size for 1.2.
   2.0 always uses 4096-byte sectors with 16 bytes of metadata.
 - `devsz_mb` sets the capacity, and with it the number of blocks per LUN.
+  Version 2.0 needs at least one chunk per unit at 4096 bytes per sector.
+  With the default geometry this takes 256 MiB. For 64 MiB use
+  `lpgs_per_blk=64`.
 
 ### Timing
 
 Read, program and erase times come from the `flash_type` table: 1 SLC,
 2 MLC (the default), 3 TLC or 4 QLC. Open-Channel 1.2 also charges channel
 transfer time when `oc12_channel_timing=on`, using `ch_xfer_lat` per page or
-the table value when it is 0. Open-Channel 2.0 charges no channel time.
+the table value when it is 0. Open-Channel 2.0 offers the same
+model with `oc20_channel_timing=on`. Both switches default to off.
+For example, with `lsecs_per_pg=4,ch_xfer_lat=40000`, a one-sector
+transfer takes 10 microseconds. Units in the same group share that bus.
+Enabling channel timing also splits runs at NAND page boundaries.
 Open-Channel 2.0 charges the lower page time by default. With
 `oc20_page_types=on` each chip operation takes the time of its page type,
 and a run of sectors splits at each NAND page. A page spans `lsecs_per_pg`

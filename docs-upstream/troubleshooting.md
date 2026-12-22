@@ -3,12 +3,12 @@ title: "Troubleshooting and FAQ"
 description: "Answers to the questions that come up most often in FEMU's issue tracker. Each one gives a short answer, the fix or workaround, and the issues where it came..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/troubleshooting.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/troubleshooting.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/troubleshooting.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/troubleshooting.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/troubleshooting.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/troubleshooting.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -284,8 +284,9 @@ and mode; double the commas inside them on the QEMU command line:
 -device femu,id=nvme0,devsz_mb=4096,femu_mode=1,namespaces=2,namespace_sizes=3G,,1G -device femu,id=nvme1,devsz_mb=1024,femu_mode=3
 ```
 
-The `serial` property has no effect, and setting it prints a warning at
-realize. Each controller reports a serial number made of a mode prefix
+The `serial` property does not set the Identify serial number. It sets
+the subsystem NQN, and with `x-opal` or `kpio` the MSID and PSID. Each
+controller reports a serial number made of a mode prefix
 (`vSSD`, `vZNSSD`, `vNoSSD` and so on) and that mode's own counter, which advances once for each namespace the mode
 sets up. In the example above the serials are `vSSD1` and `vZNSSD0`. Names under `/dev/disk/by-id` therefore depend on the order of
 the `-device` options.
@@ -384,14 +385,57 @@ a `power_loss=on` device, which drops the write buffer. Stopping QEMU loses
 it, unless the device has `persist_file`. That property keeps a bbssd or
 NoSSD device in a host file across runs, and `persist_ftl` keeps the FTL
 state too. QMP `femu-save-data` writes a checkpoint at any time.
-Snapshots and migration are refused
-([security and limits](concepts/security-and-limits.md#migration-and-snapshots)).
+NVMe controllers block VM migration and snapshots. For a standalone
+CXL SSD, use `live-migration=on` for pre-copy or `checkpoint-save` on
+stopped media for a cold transfer.
 
 **Workaround:** use `persist_file` on bbssd or NoSSD. To start many runs
 from one aged state, save a checkpoint once and load it with
 `persist_load_only=on`. In other modes, keep data on the guest's boot disk.
 
 Related issues: #52.
+
+## How do I save only changed data and FTL chunks?
+
+On a page-mapped BBSSD, enable incremental saves for the active file.
+
+```
+-device femu,id=ssd0,femu_mode=1,devsz_mb=1024,persist_file=drive.img,persist_ftl=on,persist_incremental=on
+```
+
+Use the same properties on restart. An existing flat file loads normally
+and converts on its next save. Add `persist_load_only=on` to leave it
+unchanged. To take a live incremental checkpoint, use the active path
+with the synchronous QMP command.
+
+```json
+{"execute":"femu-save-data","arguments":{"path":"/machine/peripheral/ssd0","file":"drive.img"}}
+```
+
+A new path produces a flat, self-contained export. Background saves
+always use a separate path. Use an export to start another run with
+`persist_incremental` off. Keep the same FTL settings.
+
+The first save writes the nonzero chunks and an index. Later saves
+reuse unchanged 64 KiB chunks of the data, bitmaps and serialized FTL.
+Each index entry takes 16 bytes. The writer syncs changed chunks and
+the complete index before updating one of two alternating root slots.
+Recovery reads the highest intact root and its index directly. A torn
+root leaves the preceding generation available. A bad committed index
+or data checksum stops the load. Keep a separate backup.
+
+The first successful save starts tracking writes at one byte per 64 KiB
+of backend storage. Subsequent saves reuse clean data chunks without
+reading their contents. Mixed accesses may conservatively mark data
+dirty. A replaced or externally modified file, compaction, or a failed
+save triggers a full comparison or rewrite. The writer still pauses I/O
+to serialize the FTL, compare metadata and changed data, and commit the
+new index. Budget for two indexes in memory during updates. This mode suits repeated
+checkpoints with small changes. Heavy rewrites may cost more than a flat
+save. Old chunks remain in the file until compaction. When the existing
+file exceeds twice the logical image size plus 8 KiB, the next save
+builds a new file and replaces the old one by rename. Allow disk space
+for both during that save.
 
 ## Why is there a FILE.lock next to my persist_file?
 

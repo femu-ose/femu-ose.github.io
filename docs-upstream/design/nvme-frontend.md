@@ -3,12 +3,12 @@ title: "NVMe frontend"
 description: "The NVMe frontend is the part of -device femu that a guest driver talks to: the PCI function, the controller registers, the admin and I/O queues, the poller..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/design/nvme-frontend.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/design/nvme-frontend.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/nvme-frontend.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/design/nvme-frontend.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/nvme-frontend.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/design/nvme-frontend.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -93,17 +93,17 @@ go to `nvme_write_bar()`, the admin doorbell pair to `nvme_process_db_admin()`,
 and everything else to `nvme_process_db_io()`. All of them run on the vCPU
 thread that made the access, holding the BQL.
 
-The CMB is an I/O memory region (`nvme_cmb_ops`) backed by a host buffer of
-the size `cmbsz` describes. PRP and SGL data pointers, and the entries of
-PRP-list queues, that fall inside it are served from that buffer
-(`nvme_addr_is_cmb()` in `hw/femu/dma.c`). A physically contiguous queue is
-mapped directly and has no CMB case.
+The CMB is a RAM region of the size `cmbsz` describes, not migrated. A guest
+CPU access goes to the buffer with no exit to QEMU. PRP and SGL data
+pointers, and the entries of PRP-list queues, that fall inside it are served
+from that buffer (`nvme_addr_is_cmb()` in `hw/femu/dma.c`). A physically
+contiguous queue is mapped directly, also when it is in the CMB.
 
 ### Data pointer targets
 
 A data pointer can name memory that is not guest RAM. FEMU copies command
-data only to and from RAM that the host can reach directly, and the CMB of
-the same controller. The table below is for a Read, Write or Compare with
+data only to and from RAM that the host can reach directly. The CMB of each
+FEMU controller is RAM, so it is a target too. The table below is for a Read, Write or Compare with
 no metadata and with `power_loss` off. `femu_dma_rw()` in `hw/femu/dma.c` makes this choice
 for each entry of the transfer.
 
@@ -114,8 +114,9 @@ for each entry of the transfer.
    |
    +-- else: translate each part of the entry
          every part is RAM that takes this direction --> copy
-         a part is a register, a hole or a CMB of
-         another device, or a ROM as the destination --> refuse the entry
+         (RAM includes the CMB of another FEMU device)
+         a part is a register or a hole, or a ROM
+         as the destination ----------------------> refuse the entry
 ```
 
 | Target | Read fills it | Write or Compare reads it |
@@ -124,18 +125,42 @@ for each entry of the transfer.
 | CMB of this controller, PRP1 | Invalid Field | Invalid Field |
 | CMB of this controller, PRP2, PRP list, SGL | yes | yes |
 | ROM | Data Transfer Error | yes |
-| CMB or registers of another device | Data Transfer Error | Data Transfer Error |
+| CMB of another FEMU device | yes | yes |
+| registers of another device | Data Transfer Error | Data Transfer Error |
 | an address with no region | Data Transfer Error | Data Transfer Error |
+
+### Peer-to-peer DMA
+
+A FEMU device can move data to and from the CMB of a second FEMU device. In a
+Linux guest the nvme driver offers a CMB as p2pmem when three conditions hold:
+
+- `cmbsz` sets RDS (bit 3) and WDS (bit 4);
+- the buffer is at least 2 MiB (`memremap_compat_align()` on x86-64);
+- the two devices share a PCIe switch, because QEMU host bridges are not on
+  the Linux P2P DMA list.
+
+```text
+ q35 --> pcie-root-port --> x3130 upstream port
+                              |-- downstream port --> femu A (cmbsz=0x400018)
+                              `-- downstream port --> femu B
+ B reads with O_DIRECT into a buffer from A's p2pmem
+```
+
+A CMB with SQS set also lets Linux place submission queues in it.
 
 A pointer to the CMB in PRP1 takes a separate path, which the media commands
 do not accept. A PRP list or an SGL segment list that FEMU cannot read also
 gives Data Transfer Error, and no data moves.
 
-A refused entry moves no byte, also when only its end leaves RAM. FEMU
-copies the entries of a transfer in order. So a refusal of a later entry
-fails the command after the earlier entries moved. After a failed Read or
-Write, the content of the host buffer or of the logical blocks is not
-defined, as for a real drive. The qtests `dma-target-*` pin each case.
+A refused entry moves no bytes, even when only its end leaves RAM.
+A Read may already have filled earlier entries in the host buffer.
+Direct backend transfers translate the scatter list before acquiring the
+data range locks. The same RCU read section protects these translations
+through the copy. Writes take the lock only after every entry succeeds
+and publish the written blocks before releasing it. A refused entry
+therefore leaves the data and FDP host write counters unchanged. This
+does not make a vector of separate sectors atomic to concurrent readers.
+The qtests `dma-target-*` cover these cases.
 
 Some paths copy the data through a buffer of their own:
 
@@ -215,10 +240,10 @@ The shutdown has its own state, apart from CC.SHN:
 
 | Structure | Fields that matter |
 | --- | --- |
-| `NvmeSQueue` | `sqid`, `cqid` (the CQ it reports to), `head`, `tail`, `size`; `dma_addr` and `dma_addr_hva` (contiguous ring) or `prp_list`; `io_req` (one `NvmeRequest` per slot) and `req_list` (the free ones); `db_addr`/`db_addr_hva` and `eventidx_addr`/`eventidx_addr_hva` (shadow doorbell); `is_active` |
+| `NvmeSQueue` | `sqid`, `cqid` (the CQ it reports to), `head`, `tail`, `size`; `dma_addr` and `dma_addr_hva` (contiguous ring) or `prp_list`; `io_req` (one `NvmeRequest` per slot) and `req_list` (the free ones); `db_addr`/`db_addr_hva` and `eventidx_addr`/`eventidx_addr_hva` (shadow doorbell) |
 | `NvmeCQueue` | `cqid`, `head`, `tail`, `size`, `phase`; `vector`, `irq_enabled`, `virq` and `guest_notifier` (irqfd route), `irq_bh` (fallback); `sq_list`; `post_lock`; the same four shadow doorbell fields; `is_active` |
 | `NvmeRequest` | `cmd`, `cqe`, `sq`, `ns`, `status`; `slba`, `nlb`, `is_write`, `xfer_bytes`; `stime`, `expire_time`, `reqlat` (ns); `cxl_seq` |
-| `FemuCtrl` | `sq[]`, `cq[]` (index 0 is admin); `nr_pollers`, `poller[]`; `to_ftl[]`, `to_poller[]`, `pq[]`, `cpl_backlog[]`, `should_isr`, `poller_in_sweep[]`, `poller_ctr[]` (all indexed by poller, 1-based); `dataplane_started`, `ftl_in_sweep`, `use_ftl_thread` |
+| `FemuCtrl` | `sq[]`, `cq[]` (index 0 is admin); `nr_pollers`, `poller[]`; `to_ftl[]`, `to_poller[]`, `pq[]`, `cpl_backlog[]`, `poller_in_sweep[]`, `poller_ctr[]` (all indexed by poller, 1-based); `dataplane_started`, `ftl_in_sweep`, `use_ftl_thread` |
 
 A submission queue owns one request per slot, so it can have at most `size`
 commands outstanding; when its free list is empty the poller leaves the rest
@@ -249,9 +274,9 @@ A completion queue's interrupt vector must be at most `queues`, and below the
 number of MSI vectors the guest enabled when MSI is in use. Several SQs may
 share one CQ.
 
-A new SQ is published with a write barrier before `is_active` is set, and the
-poller reads `is_active` with a read barrier before using the queue, so a
-poller never sees a half-built queue. Delete I/O SQ pauses the data plane,
+Create I/O SQ publishes the fully initialized SQ pointer with a release store.
+Each poller uses an acquire load before reading the SQ's completion queue ID
+or any other field. Delete I/O SQ pauses the data plane,
 returns the queue's requests to it, and frees it. Delete I/O CQ is refused
 while an SQ still reports to it.
 
@@ -313,8 +338,16 @@ Rules the code enforces:
 Once a queue has a shadow doorbell, its register doorbell no longer moves it.
 The poller reads the SQ tail from the shadow at the start of every sweep
 (`nvme_update_sq_tail()`) and the CQ head whenever it checks for space or
-posts an interrupt (`nvme_update_cq_head()`). A value past the end of the
+posts an interrupt (`nvme_cq_read_head()`). A value past the end of the
 queue is ignored.
+
+When several SQs share a CQ, inline admission, EventIdx and INTx each
+sample the head without updating the cache. Only the serialized space
+check before posting saves a valid shadow head for use if a later read
+fails. This keeps a delayed observer from rolling back that saved position.
+The producer wraps the tail before publishing it so readers always see an
+in-range slot. The inline check is advisory. Another poller may take the
+last slot before posting, in which case the completion waits for space.
 
 ### EventIdx
 
@@ -358,7 +391,6 @@ controller. Their number depends on two properties:
                   ceil(queues / N) x (entries + 1) is larger
                 pq[i]        min-heap on expire_time, starts at 65536, grows
                 cpl_backlog[i]  completions waiting for CQ space
-                should_isr row  which CQs to interrupt after this sweep
                 poller_in_sweep[i], poller_ctr[i]
 ```
 
@@ -366,14 +398,51 @@ controller. Their number depends on two properties:
 -device femu,femu_mode=2,queues=8,multipoller_enabled=1,poller_ratio=3
 ```
 
+By default, `io_numa_node=-1` leaves worker affinity unchanged. With a
+host node selected, FEMU intersects that node's CPUs with the affinity
+of the thread realizing the device. In ascending CPU order, the FTL
+thread takes the first CPU if present, then pollers take successive CPUs,
+wrapping when necessary. Each controller starts at the first CPU. This
+setting leaves guest NUMA and memory placement unchanged. An unavailable
+node, empty intersection or build without NUMA support fails realization.
+If a CPU becomes unavailable at worker startup, FEMU warns and the
+worker keeps its inherited affinity.
+
+Each FTL sweep takes at most eight requests per poller, in ring order,
+without waiting to fill the burst. The return ring must have space for
+the whole burst. The FTL publishes completions together before servicing
+a pause. With event injection, power loss or fused commands enabled,
+the FTL takes one request at a time. A fused pair returns together.
+The `femu_ftl_burst` trace event records poller and dequeue count.
+
 Every SQ has exactly one owner because a poller fetches from it without a
 lock. Values of `multipoller_enabled` greater than 1 used to start one poller
 per shard but had each of them sweep every queue; two pollers then fetched,
 executed and completed the same command. Realize now refuses them.
 
+Each poller scans from its lowest live SQID to its highest, keeping its
+usual stride. On a gap, it looks up the next installed queue in a bitmap.
+The bitmap packs each poller's stride into consecutive bits, using one bit
+per SQ. Queue creation publishes the two bounds together after installing
+the SQ and setting its bit. Deletion clears the bit and updates the bounds
+while pollers are paused.
+An empty shard still services completions and acknowledges drain requests.
+
 A CQ is not owned. Its SQs may belong to different pollers, so with more than
 one poller a completion is posted under the CQ's `post_lock`, and each poller
-keeps its own row of `should_isr` flags.
+tracks its completions locally. The poller starts with a sparse bitmap.
+CQIDs below 64 use the first
+word directly. A summary bit marks each additional group of 64 CQs that
+received a completion. The poller initializes those words on first use
+and visits only marked queues in ascending CQID order.
+
+When a sweep posts to at least two distinct CQs covering half or more
+of the configured queues, the next sweep uses a byte flag per CQ and
+scans in the same order. A less dense productive sweep switches back.
+Idle sweeps preserve the choice and skip the scan.
+Coalescing timers still run on idle sweeps.
+Each poller walks its assigned vectors in steps of the poller count,
+with vector zero assigned to the last poller.
 
 ### The sweep
 
@@ -412,7 +481,6 @@ therefore holds the locks of the 4 KiB granules it touches. The granules share
 
 - Every path that moves block data takes the locks:
   - Read, Write and Zone Append (`backend_rw()`);
-  - the NoSSD inline path;
   - Copy, for each source range and for the destination;
   - Compare;
   - Write Zeroes and deallocate;
@@ -436,10 +504,11 @@ therefore holds the locks of the 4 KiB granules it touches. The granules share
   block meanwhile. The write goes on once `x-range-waits` shows the read
   waiting for its lock. Without the locks the read returns half old, half
   new data.
-- Six paths change the block state in the same lock acquisition as the
+- These paths change the block state in the same lock acquisition as the
   bytes. The state is the allocated and uncorrectable bits. The paths are:
-  - the NoSSD inline Write;
-  - a Write through `backend_rw()` without metadata;
+  - a Write through `backend_rw()` without metadata, including NoSSD;
+  - writes with separate or extended metadata, including protection information;
+  - Zone Append;
   - the Copy destination;
   - deallocate, Write Zeroes and Write Uncorrectable.
 
@@ -458,6 +527,154 @@ therefore holds the locks of the 4 KiB granules it touches. The granules share
 - Two commands on different blocks wait for each other only when their
   granules share a lock. For random 4 KiB commands that happens once in 1024.
 
+### Poller load adaptation
+
+With `adaptive_batch=on`, each poller starts with a four-entry completion
+ring dequeue. A sweep fetching at least that many commands doubles the
+limit up to 32. Empty sweeps halve it down to four. The limit also caps
+round-robin SQ visits when multiple SQs share that poller. A single SQ
+keeps its full arbitration burst. Weighted arbitration retains its own
+credits and grants.
+
+With `idle_backoff=on`, 256 idle sweeps trigger a one-microsecond sleep.
+Successive idle sweeps double the requested delay up to 32 microseconds.
+Actual wakeup depends on host scheduling. Fetches, completion work, a
+nonempty deadline queue or backlog, and admin freezes reset the count.
+Event schedules disable sleeping. Both options default to off.
+
+### Local memory placement
+
+Set `numa_local_memory=on` with `io_numa_node` to bind the private data
+backend, anonymous BBSSD tables of at least 1 MiB and ZNS mapping tables
+to that node before first touch. The backend uses a dedicated mapping
+and this setting overrides `FEMU_MBE_INTERLEAVE`. A binding error stops
+initialization. Shared namespace storage and linked CXL media have no
+private backend and reject the option. Small heap allocations keep the
+host policy. CPU placement alone retains the previous memory behavior.
+
+### Sparse page maps and 100 TiB+ scale stores
+
+On Linux, `sparse_maps=on` adds a directory of live entry counts above
+each BBSSD or CSD forward and reverse mapping table of at least 1 MiB.
+Each 64 KiB leaf costs two bytes in the directory. The FTL discards
+empty leaves after the final invalidation. Full FDP trims skip leaves
+that are empty in both directories. Sequential preconditioning
+(`precon_pattern=seq`) encodes full 64 KiB leaves with a closed-form
+implicit-sequential sentinel (`0xffff`), avoiding page faults at realize
+and materializing individual leaves on first overwrite or deallocate.
+
+For multi-terabyte capacities up to 100 TiB+ on 5-level paging (LA57)
+hosts, combine `sparse_maps=on` with either `backend_reserve=off`
+(internal demand-paged `MAP_NORESERVE` backing store) or `memdev=`
+pointing to a QEMU `HostMemoryBackend` (such as
+`memory-backend-ram,reserve=off`). A two-level swap-safe population
+bitmap tracks touched 256 KiB granules and reclaims full deallocated
+host pages via `MADV_DONTNEED` while preserving `DLFEAT` deterministic
+zeroes (`001b`). Setting `mapping=coarse-iu` with a power-of-two
+`iu_pages` (`2` to `64`) further divides forward and reverse mapping
+entries by the indirection unit while tracking sub-page validity bits
+and coalescing buffered sub-IU writes during write-buffer destaging.
+When `persist_ftl=on` is enabled on a sparse or coarse-IU device, FEMU
+writes streaming sparse checkpoints (FTL schema 3 and `PERSIST_F_SPARSE`)
+whose file size and peak restore memory remain proportional to touched
+state rather than logical capacity.
+
+### Adaptive polling (`poll_mode=adaptive`)
+
+By default (`poll_mode=busy`), pollers and the FTL thread spin
+unconditionally for deterministic low-jitter timing. Setting
+`poll_mode=adaptive` enables a race-verified per-worker sleep state
+machine (`ACTIVE -> ARMING -> PARKED -> QUIESCED`) backed by monotonic
+futex/condition waits with `PR_SET_TIMERSLACK=1`:
+
+- Before parking, each poller enters `ARMING`, echoes every owned SQ
+  tail into its shadow `EventIdx` (and every `cpl_backlog` CQ head into
+  its `EventIdx`), issues a full memory barrier, and re-checks shadow
+  doorbells, `to_poller` rings, backlog space, `adm_freeze`, and
+  earliest completion or held interrupt-coalescing deadlines.
+- BAR0 I/O doorbell writes (`nvme_process_db_io()`), FTL and CSD
+  completion enqueues, `query-femu` submissions, ZNS refresh timers,
+  `adm_freeze`, queue teardown, and `csd_pause` resume increment the
+  target worker's `wake_generation` and wake parked sleepers.
+- Timed parks wake 15 us before the earliest modeled completion or held
+  MSI-X coalescing deadline so wakeup latency stays off the critical
+  path. `poll_mode=adaptive` is refused with `events_file`,
+  `idle_backoff`, `x-replay-clock`, or BBSSD `pg_rd_lat` below 5000 ns
+  (other than 0).
+
+### Multi-domain parallel FTL workers (`ftl_workers`) and `device_mw`
+
+By default (`ftl_workers=1`), one `FEMU-FTL-Thread` executes all
+namespaces sequentially. On static multi-namespace BBSSD controllers
+with independent FTL domains (no `shared_ftl`, `shared_nand_bus`,
+`ns_mgmt`, `events_file`, `power_loss`, `fused_cw`, or
+`parallel_read_kib`), setting `ftl_workers=N` (`2` to `16`) spawns
+independent domain worker threads (`femu-ftl-w1`, ...) that each drain
+their own lock-free `to_ftl_w[slot]` ring for disjoint namespace
+`struct ssd` subsets (`(nsid - 1) % n_workers`) and return completions
+directly to each poller's `to_poller[p]` ring. Setting `device_mw`
+enables a controller-wide 1 ms energy budget broker shared across all
+workers so aggregate device power pacing stays invariant with respect
+to `ftl_workers`.
+
+`ftl_workers` helps once the single `FEMU-FTL-Thread` saturates (for
+example, high-LUN ultra-low-latency NAND with `multipoller_enabled=1`).
+On a 2026-12 measurement (Linux 6.8 KVM guest, node 0, 4 namespaces,
+4 KiB fio):
+
+| Geometry, pollers, vCPUs | Workload | `ftl_workers=1` | `ftl_workers=4` |
+|--------------------------|----------|-----------------|-----------------|
+| 16 LUNs (40/200 us), 1 poller, 8 vCPUs | randwrite | 77.7k IOPS | 78.1k IOPS |
+| 16 LUNs (40/200 us), 1 poller, 8 vCPUs | randread | 382k IOPS | 379k IOPS |
+| 128 LUNs (40/200 us), 8 pollers, 8 vCPUs | randwrite | 577k IOPS | 571k IOPS |
+| 256 LUNs (3/20 us ZNAND), 8 pollers (`poller_ratio=2`), 16 vCPUs | randread | 6.00M IOPS | 8.05M IOPS |
+| 256 LUNs (3/20 us ZNAND), 8 pollers (`poller_ratio=2`), 16 vCPUs | randwrite | 3.03M IOPS | 6.33M IOPS |
+
+Scaling further on the same 2-socket Emerald Rapids host to 512 LUNs
+(16 namespaces x 32 LUNs, 3 us read / 20 us write) with `ftl_workers=8`,
+24 pollers (`poller_ratio=2`), and 48 vCPUs (`io_uring_cmd` with
+`--fixedbufs=1 --registerfiles=1` and `intc_thresh=31,intc_time=1`)
+sustains **28.88M IOPS (118.3 GB/s)** 4 KiB mapped randread, **13.05M IOPS
+(53.5 GB/s)** 4 KiB randwrite, and **43.88M IOPS** 512 B mapped randread.
+
+With 16–128 slow LUNs, the media or a single poller is the limit, so
+enable `multipoller_enabled` first. On 256 ultra-low-latency LUNs (3 us
+read / 20 us write), a single FTL thread saturates at 6.0M read / 3.0M
+write IOPS; `ftl_workers=4` lifts throughput to 8.05M read (33.0 GB/s)
+and 6.33M write (25.9 GB/s) when host cores are not oversubscribed.
+
+### Runtime grant sizing and workload phases
+
+Set the QOM property `grant-bytes` with `femu-stat.py --grant-bytes N`
+for one controller. The tool verifies the applied value. Zero restores the
+normal command-only budget. Pollers snapshot the value at each grant and
+yield after a whole command reaches or exceeds it. This lets short requests
+share a sweep with fewer large transfers. RR and WRR retain their command
+limits, priority, and credits. The charge uses modeled media bytes (both
+legs of Copy). Commands with zero modeled bytes and commands deferred by
+power-loss emulation retain the command limit alone.
+
+Add `--phases` to a multi-sample run to classify each controller's host
+read/write command mix. The first sample establishes totals. Later intervals
+are read or write at 80 percent dominance, mixed otherwise, or idle with no
+counted commands. A counter decrease starts a fresh baseline. This controller
+view includes all namespaces even with a namespace filter. It cannot infer
+background work or activity in other command classes.
+
+## Block data mapping
+
+Read, Write, Compare and Zone Append use `femu_map_blocks()` for ordinary
+block data. The mapping must cover the entire command. A PRP pointing
+into the controller memory buffer yields an iovec, which this path
+rejects before placing a zoned write. A segmented SGL with an extra
+data block also fails before placement.
+
+A direct PRP pair on a controller without a CMB and a single address
+SGL fit on the poller stack. Their mappings need no heap allocation
+or PCI device reference. Indirect lists use the regular DMA mapper.
+The mapping ends with the synchronous transfer, before media timing
+or completion scheduling.
+
 ## Command lifecycle
 
 ```text
@@ -473,8 +690,11 @@ therefore holds the locks of the 4 KiB granules it touches. The granules share
    |     NoSSD, BBSSD, CSD Read/Write: nvme_rw() maps PRP/SGL, copies data
    |     ZNS, OCSSD, KV: their own paths; OCSSD and KV add NAND time now
    |  status stored; on success the SMART host counters are updated
+   |  book eligible write transfers before media service
+   |  inline NoSSD -> post or join the FIFO for this poller and CQ
+   |  deferred command -> hand off to its callback
    v
- to_ftl[i] (every request, failed ones included)
+ to_ftl[i] (remaining requests, including failures)
    |
    +-- controller has an FTL thread: it dequeues, calls
    |   femu_ftl_process_req(), adds the latency to expire_time,
@@ -482,35 +702,41 @@ therefore holds the locks of the 4 KiB granules it touches. The granules share
    +-- no FTL thread: the poller reads to_ftl[i] itself
    v
  nvme_process_cq_cpl(i)
-   |  add host-link time (Read, Write) and firmware-CPU time
-   |  (Read, Write, Zone Append), insert into pq[i]
+   |  dequeue up to 16 ready requests at a time, without waiting to fill
+   |  book remaining eligible link transfers, encryption and firmware
+   |  service, then insert into pq[i]
    |  retry cpl_backlog[i]
    |  while the heap's earliest request is due (now >= expire_time)
    |  and, for a CXL-linked request, the medium has dropped stale pages:
    |      CQ inactive -> request back to the free list
-   |      CQ full     -> cpl_backlog[i]
+   |      FIFO pending, CQ full or posting fenced -> cpl_backlog[i]
    |      otherwise   -> post CQE
    v
- request back on sq->req_list; should_isr[cqid] = true
+ request back on sq->req_list; mark the CQ for notification
  end of sweep: for each flagged CQ, raise its interrupt
 ```
 
 Things to note:
 
-- **Data moves before time is charged.** By the time a request reaches
+- **Data movement.** By the time a request reaches
   `to_ftl[i]`, a Read's data is already in guest memory and a Write's data is
   already in the backend. The FTL thread only computes time. (With
   `power_loss=on` the poller skips `nvme_io_cmd()` and the FTL thread
   executes every I/O command, data copy included, through `nvme_power_io()`.)
-- **Failed commands take the same path.** A request with an error status is
-  still enqueued; the mode charges it nothing, and it completes as soon as the
-  poller sees it again (in the same sweep when there is no FTL thread), plus
-  any host-link or firmware-CPU time, which is charged regardless of status.
-  Skipping the ring would leak the request.
-- **Order.** Completions are posted in `expire_time` order per poller, not in
-  submission order.
-- **Full completion queues.** A due completion whose CQ has no free slot waits
-  in the poller's backlog, and the poller retries it every sweep.
+- **Failed commands** still return a completion. A request that reaches
+  the poller with an error skips deferred PCIe transfer accounting. A
+  write that already used the link before a media failure keeps that
+  charge. The firmware cost on the ring path depends on the opcode
+  regardless of status.
+- **Order.** The poller takes due completions from its priority queue in
+  `expire_time` order. Backpressure can delay delivery independently per CQ.
+- **Full completion queues.** Each poller keeps a FIFO for each CQ used by
+  its submission queues. A failed post stops retries for that FIFO until
+  the next sweep. Other CQs still progress. Only nonempty FIFOs need a
+  retry. Newly due completions join the tail even if space opens during
+  the sweep. Deleting one SQ preserves the other SQs' pending completions.
+  The full-CQ counter counts completions held for space once on arrival.
+  A fence alone does not increment it.
 - **Abort** looks for the command in the SQ between head and tail with the
   pollers paused. If it is there, the controller records it in its own state
   (the SQ itself is never written) and the Abort completes with dword 0 bit 0
@@ -537,6 +763,7 @@ Things to note:
 | OCSSD, KV, CSD compute units | while the command executes on the poller | mode properties |
 | FTL thread (BBSSD, ZNS, CSD NAND time) | before `to_poller[i]` | FTL and NAND properties |
 | host link | in `nvme_process_cq_cpl()`; a per-direction next-free time | `pcie_bandwidth_mbps`, `pcie_prop_delay_ns` |
+| controller DRAM | one port shared by reads and writes across all pollers, after media and link timing | `dram_mbps` |
 | firmware CPU | in `nvme_process_cq_cpl()`; one next-free time per firmware core (`nvme_fw_cost()` picks the time per opcode) | `fw_cpu_ns`, `fw_read_ns`, `fw_write_ns`, `fw_other_ns`, `fw_cores` |
 | GC firmware | on the FTL thread, or on the poller for KV; one next-free time per FTL, one slot per GC page move, merge copy, tier fold page or KV GC page, between its read and its program; not a host cost | `fw_gc_page_ns` |
 
@@ -548,6 +775,31 @@ however long the poller takes to come round.
 
 The clock is `QEMU_CLOCK_REALTIME`. Only the qtest-only property
 `x-oc12-clock` switches it to the virtual clock, for deterministic tests.
+
+### Individual request latency
+
+Enable `io_stages=on` and the QEMU log trace event
+`-trace enable=femu_io_stages`. Convert the trace with
+`python3 hw/femu/scripts/femu-stages.py trace.log`. One CSV record per
+completion identifies the device, queue, command, namespace, opcode and
+submit time. Frontend, worker round trip, remaining modeled hold and
+posting delay sum to the total. Missing handoff or return timestamps
+leave the first two fields empty. Past-due time overlaps these stages.
+The ordinary nine-column I/O trace remains unchanged.
+
+### Shared PCIe bandwidth
+
+A nonzero `pcie_fabric` joins controllers in this QEMU process to one
+full-duplex link. By default all members use the same positive
+`pcie_bandwidth_mbps` and pay one serialization delay. Set
+`pcie_fabric_mbps` to model a shared uplink and a separate private
+endpoint link at `pcie_bandwidth_mbps`. The shared rate must agree
+across members. Endpoint speeds and propagation delays can differ.
+
+The two stages use store-and-forward timing. Host writes book the shared
+uplink first and reads book the endpoint first. Each direction has its own
+queue. Reset leaves peer reservations intact. Last unplug releases the
+group. All members require a common real-time clock.
 
 ## Interrupts
 
@@ -623,7 +875,7 @@ until neither is inside a sweep:
  smp_mb                                smp_mb                         smp_mb
  wait while any in_sweep[i]            dataplane_started? no:         dataplane_started? no:
    or ftl_in_sweep is true               in_sweep[i] = false, back off  ftl_in_sweep = false, skip
- ... change queues or namespaces ...   ... sweep ...                  ... one request ...
+ ... change queues or namespaces ...   ... sweep ...                  ... one burst ...
  nvme_resume_pollers():                smp_mb                         ftl_in_sweep = false
    dataplane_started = true            in_sweep[i] = false
 ```
@@ -1549,6 +1801,13 @@ Interactions:
 
 ## Counters
 
+SMART rounds the total bytes transferred up to units of 512,000 bytes.
+A successful small KV transfer contributes even when it is shorter than
+one sector. Endurance group counters use units of 1,000,000,000 bytes.
+Only the detailed FEMU log and its telemetry snapshots scan flash blocks
+for the maximum read count. Completion totals include requests that had
+to wait for CQ space, counted once when the controller posts the entry.
+
 | Counter | Where kept | How to read it |
 | --- | --- | --- |
 | Host read and write commands and bytes | `poller_ctr[i]`, counted on the poller after execution, successful commands only, for every mode (the FTL thread counts them with `power_loss`) | SMART log: Host Read/Write Commands, Data Units Read/Written |
@@ -1576,6 +1835,7 @@ registers with no guest. Cases that target this chapter include:
 | `intx-shadow-doorbell` | the pin drops with shadow doorbells |
 | `queue-mapping` | Create I/O queue refused when the ring cannot be mapped |
 | `shared-cq`, `shared-cq-pollers` | SQs that share one CQ, with one and several pollers |
+| `shared-cq-wrap-inline`, `shared-cq-wrap-deferred` | two pollers fill one CQ with overlapping command IDs and check phase, spare slot, completion identity and data across wraps |
 | `poller-burst`, `poller-burst-per-queue`, `poller-burst-sharded` | full-queue bursts complete exactly once, in their own queue, under each poller layout |
 | `cq-full` | completions wait for CQ space |
 | `delete-sq-in-flight`, `ns-retire-pollers` | queue and namespace removal with I/O in flight |
@@ -1667,9 +1927,11 @@ The documentation example above (`frontend-sharded-pollers`) is started by
 - At most 2047 I/O queue pairs (the MSI-X table size), at most 65535 entries
   per queue.
 - SQEs are 64 bytes and CQEs 16 bytes; other sizes are refused at realize.
-- One controller per PCI function. No SR-IOV, no NVM Subsystem Reset, no
-  controller memory for PMR.
-- No interrupt coalescing; the coalescing features only store values.
+- No NVM Subsystem Reset and no controller memory for PMR. PCIe SR-IOV
+  (one PF and up to 64 VFs sharing the PF's media) is opt-in via
+  `sriov_max_vfs`; see [SR-IOV](../features/sr-iov.md).
+- Interrupt coalescing (Features 08h and 09h) applies only to MSI and MSI-X
+  I/O queues. Legacy pin interrupts and the Admin CQ do not coalesce.
 - Arbitration is round robin by default (CAP.AMS 0). Each poller sweeps
   its queues in id order and takes at most 2^AB commands from each, AB
   being the Arbitration Burst of feature 01h; AB 7, the reset value, is
@@ -1679,9 +1941,13 @@ The documentation example above (`frontend-sharded-pollers`) is started by
   poller pass makes one grant: an urgent queue first, else high, medium
   and low by credits of HPW + 1, MPW + 1 and LPW + 1. A grant takes at
   most 2^AB commands (no limit for AB 7) and at most what the queue held
-  when the grant chose it. A queue that can take none is passed over
-  without a charge. No I/O grant starts while admin commands run; a
-  grant already under way finishes.
+  when the grant chose it. The poller lists nonempty queues in ID order
+  while checking the doorbells. Queues waiting for rate credit stay off
+  the list. A full inline CQ releases its reservation so that other queues
+  can proceed. Each class starts after its previous
+  winner and skips blocked queues without charging them. An idle queue
+  that receives a command after its check joins the next sweep. Admin
+  commands prevent new grants. A grant already underway can finish.
 - A queue can have at most `size` commands outstanding. Each ring of a
   poller holds every request of its queues, and at least 65535.
 - The FTL thread takes a request only when the ring to the poller has
@@ -1725,11 +1991,11 @@ The documentation example above (`frontend-sharded-pollers`) is started by
 | `hw/femu/nvme-admin.c` | `nvme_create_sq()`, `nvme_create_cq()`, `nvme_del_sq()`, `nvme_del_cq()`, `nvme_init_poller()`, `nvme_start_dataplane()`, `nvme_set_db_memory()`, `nvme_identify()`, `nvme_get_feature()`, `nvme_set_feature()`, `nvme_get_log()`, `nvme_abort_req()`, `nvme_admin_cmd()`, `nvme_process_aers()`, `nvme_process_sq_admin()` |
 | `hw/femu/nvme-caps.c` | `nvme_admin_effects()`, `nvme_io_effects()`, `nvme_ns_io_effects()`, `nvme_log_support()`, `nvme_log_csi()`, `nvme_caps_id_ctrl()` |
 | `hw/femu/nvme-io.c` | `nvme_poller()`, `nvme_process_sq_io()`, `nvme_update_sq_eventidx()`, `nvme_process_cq_cpl()`, `nvme_post_cqe()`, `nvme_rw()`, `nvme_io_cmd()` |
-| `hw/femu/nvme-util.c` | `nvme_pause_pollers()`, `nvme_resume_pollers()`, `nvme_update_sq_tail()`, `nvme_update_cq_head()`, `nvme_update_cq_eventidx()`, `nvme_init_sq()`, `nvme_init_cq()` |
+| `hw/femu/nvme-util.c` | `nvme_pause_pollers()`, `nvme_resume_pollers()`, `nvme_cq_read_head()`, `nvme_update_cq_eventidx()`, `nvme_init_sq()`, `nvme_init_cq()` |
 | `hw/femu/intr.c` | `nvme_isr_notify_io()`, `nvme_isr_notify_admin()`, `nvme_irq_update()`, `nvme_irq_mask_changed()`, `nvme_setup_virq()`, vector notifiers |
 | `hw/femu/dma.c` | PRP and SGL mapping, `femu_dma_rw` |
 | `hw/femu/lib/rte_ring.c`, `hw/femu/lib/pqueue.c` | the rings and the completion heap |
-| `hw/femu/nvme.h` | `NvmeSQueue`, `NvmeCQueue`, `NvmeRequest`, `FemuCtrl`, `FemuPollerCtr`, register layout |
+| `hw/femu/nvme.h` | `nvme_update_sq_tail()`, `NvmeSQueue`, `NvmeCQueue`, `NvmeRequest`, `FemuCtrl`, `FemuPollerCtr`, register layout |
 | `hw/femu/femu-plm.c` | `femu_plm_check()`, `femu_plm_nvmset_list()` (CNS 04h), features 13h and 14h, logs 0Ah and 0Bh, the FTL snapshot, the NDWIN target in `femu_plm_init()`, the DTWIN amounts, limits and warnings in `femu_plm_count()` and `femu_plm_step()`, the AEN in `femu_plm_event()`, the NDWIN of Format and Sanitize in `femu_plm_format()`, the held Set 14h and its drop paths in `femu_plm_hold_post()`, `femu_plm_abort()` and `femu_plm_drop()` |
 | `hw/femu/bbssd/ftl-line-gc.c`, `hw/femu/bbssd/bb.c` | `ssd_plm_prep_due()`, `ssd_plm_prep_step()`, `bb_plm_idle()`: the NDWIN preparation GC; `ssd_plm_pace_step()`, `ssd_plm_pace_release()`: paced GC; the DEAT check in `do_gc_pass()` |
 | `hw/femu/femu-ext-ops.h` | `FemuExtCtrlOps`, the mode handler table, and its rules |

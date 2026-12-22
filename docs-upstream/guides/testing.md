@@ -3,12 +3,12 @@ title: "Testing"
 description: "FEMU has five kinds of tests. The first four run without a guest and run in CI; the last runs inside a booted guest."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/guides/testing.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/guides/testing.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/testing.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/guides/testing.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/testing.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/guides/testing.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -140,16 +140,20 @@ QTEST_QEMU_BINARY=./qemu-system-x86_64 ./tests/qtest/qos-test -m quick \
 
 QEMU's generic fuzzer (`tests/qtest/fuzz/generic_fuzz.c`) drives a
 device with libFuzzer and follows code coverage. It reads each input as
-register writes, PCI config writes and DMA patterns. FEMU has five
-targets for it in `tests/qtest/fuzz/generic_fuzz_configs.h`:
+register writes, PCI config writes and DMA patterns. FEMU keeps five
+configs for it in `hw/femu/tests/fuzz/femu-generic-fuzz.sh`, so FEMU does
+not change the QEMU fuzz sources. The script sets `QEMU_FUZZ_ARGS` and
+`QEMU_FUZZ_OBJECTS`, then runs the fuzzer's `generic-fuzz` target:
 
 | Target | Device |
 | --- | --- |
-| `generic-fuzz-femu-nossd` | NoSSD, 16 MiB |
-| `generic-fuzz-femu-bbssd` | bbssd, 1 MiB, one channel and LUN |
-| `generic-fuzz-femu-zns` | ZNS, 32 MiB, one channel and LUN |
-| `generic-fuzz-femu-cmb` | NoSSD with a 4 MiB controller memory buffer |
-| `generic-fuzz-femu-control` | NoSSD with a planted bug, which a run must find |
+| `nossd` | NoSSD, 16 MiB |
+| `bbssd` | bbssd, 1 MiB, one channel and LUN |
+| `zns` | ZNS, 32 MiB, one channel and LUN |
+| `cmb` | NoSSD with a 4 MiB controller memory buffer |
+| `control` | NoSSD with a planted bug, which a run must find |
+
+`femu-generic-fuzz.sh --list` prints each target with its arguments.
 
 Each target sets the qtest-only property `x-fuzz`. FEMU completes I/O
 on poller threads, which libFuzzer cannot replay. So with `x-fuzz`, the
@@ -184,14 +188,14 @@ command as a pattern just before that command's doorbell write:
 python3 ../hw/femu/tests/fuzz/gen-generic-seeds.py --target nossd --out corpus
 export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1
 export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
-./qemu-fuzz-x86_64 --fuzz-target=generic-fuzz-femu-nossd \
+../hw/femu/tests/fuzz/femu-generic-fuzz.sh nossd ./qemu-fuzz-x86_64 \
     -max_total_time=1800 -timeout=25 -rss_limit_mb=4096 corpus
 ```
 
 A crash writes a `crash-<sha1>` file. To check it and make a qtest
 reproducer:
 
-1. Run `./qemu-fuzz-x86_64 --fuzz-target=TARGET crash-<sha1>` alone.
+1. Run `femu-generic-fuzz.sh TARGET ./qemu-fuzz-x86_64 crash-<sha1>` alone.
 2. Set `QTEST_LOG=1 FUZZ_SERIALIZE_QTEST=1` and run it again into a file.
 3. Repair the file with `hw/femu/tests/fuzz/fix-qtest-trace.py IN OUT`.
 4. Reorder the output with `scripts/oss-fuzz/reorder_fuzzer_qtest_trace.py`.
@@ -218,7 +222,7 @@ from the near seed must find the crash. libFuzzer sees both `memcmp()`
 operands and can copy the key over the compared bytes. The run also
 gets the key from `control.dict` as a dictionary word. The file
 `enable.prefix` holds the enable writes. Put before the found input, it
-must not crash femu-nossd, which has the same device without the plant.
+must not crash the `nossd` target, which has the same device without the plant.
 
 The setup keeps short the path from an input to the plant. An older
 control used a 360-byte seed. A static count of its corpus found that
@@ -227,7 +231,7 @@ most kept inputs had lost the enable writes or the CDW15 place. The control chec
 check that the fuzzer finds the enable sequence.
 
 ```sh
-./qemu-fuzz-x86_64 --fuzz-target=generic-fuzz-femu-control \
+../hw/femu/tests/fuzz/femu-generic-fuzz.sh control ./qemu-fuzz-x86_64 \
     -use_value_profile=1 -dict=DIR/control.dict -max_total_time=1200 \
     -timeout=25 corpus
 ```
@@ -275,7 +279,7 @@ MSI-X queues, and block-layer I/O.
  build-guest-kernel.sh     pinned 6.12 tinyconfig + tests/functional/guest.config
  build-guest-initramfs.sh  busybox, femu-guest-check (static), /init
         |
- test_x86_64_femu_guest.py  one VM per mode, -smp 2, 512 MiB
+ test_x86_64_femu_guest.py  seven boots across five modes, -smp 2, 512 MiB
         |
  guest: FEMU-READY, FEMU-CHECK <name> ok|fail, FEMU-DMESG <NVMe error>,
         FEMU-DONE rc=N
@@ -284,7 +288,8 @@ MSI-X queues, and block-layer I/O.
         bbssd: GC count > 0 and
         valid pages equal the namespace pages;
         FDP: GC count > 0, 4 handles, handle 1 has 4096 host bytes;
-        ZNS: one Full zone; then QMP quit
+        ZNS: one Full zone by default, two at reduced capacity
+        QMP quit
 ```
 
 The checks of each mode:
@@ -295,6 +300,43 @@ The checks of each mode:
 | FDP | as NoSSD, after the FDP check: Identify FDP support, the FDP feature on, RUH Status with 4 handles, and one write placed on handle 1 that lowers only that handle's RUAMW |
 | ZNS | as above, then zone 0: reset, write, write pointer, read back, reset, rewrite; then zone 1 written to its capacity: Full, read back, a write into it fails |
 | KV | generic node `/dev/ng0n1`, serial, MSI-X, Store, Retrieve, Delete, then Retrieve gives 87h |
+
+After the direct passes, NoSSD checks page-cache coherence. A buffered
+write changes the last 512 bytes of one page and the first 512 bytes
+of the next. After `fsync`, a direct read verifies both pages and
+their untouched neighbors. The guest then reads through the cache,
+overwrites one page with direct I/O and checks the cached view again.
+
+The ZNS test also boots two 64 MiB namespaces with 512-byte and
+4096-byte logical blocks. Each 4 MiB zone holds 3 MiB. The guest fills
+zone 1, writes one page to zone 2 and finishes it, then checks that
+zone 3 stayed empty. The host checks three views of each Full zone.
+Linux reports the write pointer at the end of the 4 MiB zone in
+512-byte sectors. NVMe Report Zones returns all ones. The QMP command
+`query-femu` omits the write pointer.
+
+Both reduced-capacity boots check that Linux reports one open slot
+and two active slots. With a written zone explicitly open, a passthrough
+Open on another zone returns Too Many Open Zones (0x1be). Close lets
+the guest retry that Open. With two written zones closed, the next
+Open returns Too Many Active Zones (0x1bd). The guest checks that
+Finish and Reset each free an active slot, then resets the test zones
+and verifies all 16 zones are Empty before the fill test.
+
+Each ZNS boot checks MDTS and ZASL in Identify Controller and compares
+the Linux queue's `zone_append_max_bytes` with the expected limit.
+The default is 128 KiB. With 512-byte logical blocks the test sets
+`mdts=4`, which caps ZASL at 4 and the queue at 64 KiB. With 4096-byte
+logical blocks it sets `mdts=3,zns_zasl_bs=0`. Identify reports ZASL
+zero and the queue inherits 32 KiB from MDTS.
+
+The guest submits a Zone Append at that boot's limit and another
+4 KiB append to the same zone start through NVMe passthrough. It checks
+both returned LBAs, reads back both payloads, checks the write pointer
+and resets zone 1 before the fill test. On the default device, MDTS
+allows an extra LBA beyond ZASL. The guest first submits that oversized
+append and expects Invalid Field with the zone still Empty. The qtests
+also exercise oversized commands that exceed MDTS.
 
 The interrupt checks read the vector mode from
 `/sys/class/nvme/nvme0/device/msi_irqs/`. Linux 6.1 names MSI-X vectors
@@ -322,6 +364,13 @@ test skips; `FEMU_GUEST_REQUIRED=1` makes it fail instead. KVM is used
 when `/dev/kvm` opens; `FEMU_GUEST_ACCEL=tcg` or `kvm` forces one. The
 machine is `pc-q35-10.1`; `FEMU_MACHINE` sets another, with options after
 a comma (for example `pc-q35-10.1,smm=off`).
+
+For a kernel matrix, set `FEMU_GUEST_RELEASE` to the expected kernel
+release including any local suffix. Set `FEMU_GUEST_UTS` to the exact
+`UTS_VERSION` string to distinguish builds of the same release. Either
+setting requires one Linux version banner on every boot, including each
+of the three ZNS configurations. The test also checks that each guest
+reports the requested mode.
 
 ## Guest-side tests
 
@@ -731,4 +780,4 @@ starts it, enables each controller, and writes and reads one block. See
 
 - [Debugging](debugging.md)
 - [Scripts reference](../reference/scripts.md)
-- [CONTRIBUTING.md](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/CONTRIBUTING.md)
+- [CONTRIBUTING.md](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/CONTRIBUTING.md)

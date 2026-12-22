@@ -3,12 +3,12 @@ title: "Measuring"
 description: "How to read FEMU's counters, measure latency and throughput from the guest, and get numbers that repeat from run to run. Commands in sh blocks run inside..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/guides/measuring.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/guides/measuring.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/measuring.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/guides/measuring.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/measuring.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/guides/measuring.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -103,8 +103,9 @@ FEMU fills these SMART fields:
   host moved, rounded up.
 - `host_read_commands`, `host_write_commands`.
 - `percentage_used`: wear of the most worn namespace, from erase counts and
-  `pe_cycles_rated` (or the rating of `nand_cell_type`); 0 when neither is
-  set.
+  `pe_cycles_rated`. With no explicit rating, the NAND cell type supplies
+  the rating. Mixed `nand_tiers` sum the erase budgets of all blocks.
+  The value is zero when the device has no endurance estimate.
 - `available_spare`: the worst namespace, from `nand_bad_blocks`.
 - `media_errors`, `num_err_log_entries`, `temperature` (the `temperature`
   property), power-on hours and unsafe shutdowns.
@@ -144,6 +145,23 @@ Then, on the host:
 python3 hw/femu/scripts/femu-stat.py /tmp/femu-qmp.sock
 python3 hw/femu/scripts/femu-stat.py /tmp/femu-qmp.sock --once
 python3 hw/femu/scripts/femu-stat.py localhost:4444 --json --count 60 > stat.jsonl
+```
+
+Use `--memory` to include `query-femu-memory` in every sample. Text totals
+are per controller and count reserved bytes including lazy tables.
+The JSON view includes individual owners. Deduplicate owner IDs across
+controllers before adding their totals.
+
+On a controller started with `nand_profile`, use `--reload-nand FILE`
+to change its timing once before the first sample. The file is read
+by QEMU. Select a single controller with `--path` when several exist.
+This option changes the running emulator. A rejected profile stops
+the command. The normal sampling path remains read-only. The media
+view includes the active profile name and base array timing.
+
+```sh
+python3 hw/femu/scripts/femu-stat.py /tmp/femu-qmp.sock --once --memory \
+    --path /machine/peripheral/femu0 --reload-nand next.profile
 ```
 
 This is a BlackBox namespace after the guest wrote 200 pages in one second:
@@ -275,6 +293,25 @@ tracing: no NSID and no submit time.
 
 `femu-trace2fio.py` turns the trace into an fio I/O log and a shape
 report. See [trace replay and I/O shapes](trace-replay.md).
+
+### Zone management completions
+
+The CSV records Zone Management Send as opcode `0x79`. To see which
+action completed, add `-trace femu_zms_cqe -D zones.log` to the QEMU
+command line with the log backend. This event covers I/O completions
+with a zoned namespace. It leaves the CSV format unchanged.
+
+For example, `sq 1 cid 747 nsid 1 slba 32768 action 0x2 all 0 status 0x0`
+records a successful Finish on one zone. The action is the low byte of
+command dword 13. Close is 1, Finish is 2, Open is 3 and Reset is 4.
+The `all` field gives the Select All bit. The event reports the submitted
+SLBA even when Select All makes it irrelevant. A failed command carries
+its NVMe status including DNR.
+
+Match the submission queue, command ID and namespace to the corresponding
+CSV completion. Command IDs can recur, so keep the order of repeated
+IDs within each queue. A zone that fills on a Write or Zone Append has
+no separate Finish command.
 
 ## Timed actions (events_file)
 
@@ -930,6 +967,26 @@ wait.
   too. A setting that has no effect (`plane_reads` with one plane) is
   accepted.
 - Off, the media gets no table and the timing is as before.
+
+### Per-die energy and temperature
+
+With `die_stats=on`, set both `die_thermal_tau_ms` and `die_thermal_r`
+above zero and supply at least one of `energy_read_nj`, `energy_prog_nj`
+and `energy_erase_nj`. A zero price contributes no energy. The same
+`query-femu` die records then include `energy-nj`, `active-power-uw`
+(energy divided by total booked array time), `temperature-mk` and
+`peak-mk`. A multi-plane booking pays once per plane. Copyback pays for
+read and program, and a second program pass pays the program price.
+
+Each die starts at the configured `temperature` in kelvin. The model
+advances one implicit Euler step per idle gap and one per booking.
+For a duration D and time constant T in ns, energy E in nJ and resistance
+R in mK/mW, the new rise in microkelvin is
+`(old_rise * T + E * R * 1000000) / (T + D)`. Idle gaps have E = 0.
+A query samples at the later of device time and the die's last booked
+end, without changing future results. The model measures independent
+dynamic heating. It excludes package idle power, leaves controller
+throttling unchanged and starts fresh with the die statistics.
 
 ## Ready and recovery time
 

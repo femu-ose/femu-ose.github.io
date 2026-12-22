@@ -3,12 +3,12 @@ title: "CXL SSD"
 description: "femu-cxl-ssd is a CXL Type-3 memory device whose capacity is backed by emulated NAND flash. The guest sees ordinary CXL memory: it creates a region, then..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/modes/cxl-ssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/modes/cxl-ssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/modes/cxl-ssd.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/modes/cxl-ssd.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/modes/cxl-ssd.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/modes/cxl-ssd.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -43,8 +43,8 @@ Related pages:
 | Cache | `cache-pages` pages of 4 KiB (default 1024, so 4 MiB), `cache-ways` ways per set, policy `fifo`, `lifo`, `clock` or `s3-fifo`. |
 | Media | The BBSSD FTL: page mapping, garbage collection, NAND read, program and erase times, channels and LUNs. |
 | Direct mapping | Optional (`der`). Cached pages are mapped into the guest so hits run at DRAM speed with no exit to QEMU. |
-| Persistence | None. It is volatile memory. Data is lost when QEMU exits. |
-| Migration | Not supported. `migrate` fails with "State blocked by non-migratable device '...'". |
+| Persistence | Volatile memory with explicit cold transfer via `checkpoint-save` and `checkpoint-in`. |
+| Migration | `live-migration=on` enables QEMU pre-copy for an unlinked device on a CXL root port. |
 
 Every guest access that is not direct-mapped is an MMIO exit to QEMU. The
 vCPU that made the access waits out the modelled media time before the load
@@ -574,7 +574,9 @@ them as differences between two reads. The full list is in
 
 ## Limits
 
-- No live migration and no snapshots of device state.
+- Live migration requires matching source and destination configurations
+  with `der=off,cca=off`. Turn off fast load and logging before starting.
+  See the live VM migration section in the CXL SSD design for details.
 - Volatile only: no persistent memory or dynamic capacity (`memdev`,
   `persistent-memdev`, `volatile-dc-memdev` and `num-dc-regions` are
   refused). An `lsa` label backend works only with `lsa-control=off`.

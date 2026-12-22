@@ -8,7 +8,7 @@ custom_edit_url: https://github.com/MoatLab/FEMU/issues/new?title=Manual%20intro
 
 :::info[From the FEMU Manual]
 
-This page is chapter 1 of the [FEMU Manual (PDF)](pathname:///pdf/femu-manual.pdf), revision `7a505aa02`. Report corrections in the [FEMU issue tracker](https://github.com/MoatLab/FEMU/issues/new?title=Manual%20introduction%3A%20).
+This page is chapter 1 of the [FEMU Manual (PDF)](pathname:///pdf/femu-manual.pdf), revision `b2c65daf5`. Report corrections in the [FEMU issue tracker](https://github.com/MoatLab/FEMU/issues/new?title=Manual%20introduction%3A%20).
 
 :::
 

@@ -3,12 +3,12 @@ title: "FEMU design"
 description: "This is the design document for FEMU's emulated storage devices. It explains how FEMU is built, one component per chapter, so you can predict what a..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/design/README.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/design/README.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/README.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/design/README.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/README.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/design/README.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -215,7 +215,11 @@ completion. Time runs downward.
    Read or Write the data is copied between guest memory and the backend now,
    on the poller thread. (With `power_loss=on` the FTL thread executes the
    command, data copy included, in step 5.)
-4. The request goes to the FTL thread through a lock-free ring.
+4. The request goes to the FTL thread through a lock-free ring. The FTL
+   takes up to eight queued requests per poller, bounded by return ring
+   space. It processes them in order and posts the burst before acknowledging
+   a pause. Event injection, power loss and fused Compare and Write use
+   single-command dispatch to preserve command boundaries.
 5. The FTL decides where the page goes, runs GC if needed, and asks the NAND
    model when the program would end. The difference is added to the request's
    completion time.

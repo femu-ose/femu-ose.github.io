@@ -3,12 +3,12 @@ title: "Guest image"
 description: "FEMU emulates an SSD inside a virtual machine, so you need a guest disk image. The run scripts boot ~/images/u20s.qcow2 by default. The name is historical;..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/getting-started/guest-image.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/getting-started/guest-image.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/getting-started/guest-image.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/getting-started/guest-image.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/getting-started/guest-image.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/getting-started/guest-image.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -27,7 +27,8 @@ From `build-femu/` (after [the build](build.md)):
 
 The script:
 
-1. downloads a pinned serial of the Ubuntu 24.04 cloud image;
+1. downloads a pinned serial of the Ubuntu 24.04 cloud image (or 26.04 with
+   `--release 26.04`);
 2. checks it against a pinned SHA-256 and against Ubuntu's SHA256 sums;
 3. boots it once without a display, creates user `femu` with passwordless
    `sudo`, and installs `nvme-cli`, `fio` and your kernel;
@@ -83,6 +84,9 @@ Options:
 ./make-guest-image.sh --compress                     # smaller file, same content
 ./make-guest-image.sh --cache /data/cache            # share downloads
 ./make-guest-image.sh --base-serial latest           # newest cloud image
+./make-guest-image.sh --release 26.04                # Ubuntu 26.04, Linux 7.0
+./make-guest-image.sh --shareable                    # an image for others, no login
+./make-guest-image.sh --personalize IMG -n my.qcow2  # your key in a shared image
 ```
 
 `./make-guest-image.sh --help` lists every option. The script refuses to
@@ -92,6 +96,47 @@ read `provision.log` in the output directory.
 Without `--password`, user `femu` has no password, so you can log in only over
 SSH. The serial console in the run script's terminal shows the boot and a login
 prompt you cannot use. Pass `--password` if you want console login too.
+
+## Share an image
+
+An image from the default build holds your SSH key, its own SSH host keys
+and a machine ID. Do not give it to others. Build a shareable image
+instead:
+
+```sh
+./make-guest-image.sh --release 26.04 --shareable -n femu-guest.qcow2
+```
+
+After the check boot, the guest removes everything that names one machine
+or one user, and the script compresses the image:
+
+- SSH host keys, `/etc/machine-id` and the systemd credential secret;
+- the cloud-init state, the logs, the journal and the apt lists;
+- user `femu` has no key and no password; `--shareable` refuses
+  `--ssh-key` and `--password`.
+
+cloud-init stays on, so the next boot of the image starts a new instance.
+A user of the shared image adds their own key in one boot:
+
+```sh
+images=${IMGDIR:-"$HOME/images"}
+(cd "$images" && sha256sum -c femu-guest.qcow2.sha256)
+./make-guest-image.sh --personalize "$images/femu-guest.qcow2" -n u20s.qcow2
+```
+
+```
+ maintainer                              user
+ --shareable                             --personalize femu-guest.qcow2
+   cloud image (pinned digest)             new disk from the shared image
+   provision boot: user femu, tools        boot 1: cloud-init adds the key,
+   check boot: kernel, tools, then seal       new host keys and machine ID;
+     no keys, no IDs, no logs                 cloud-init off
+   compressed qcow2 + .sha256 + manifest   boot 2: the usual check boot
+```
+
+`--personalize` writes a new image and leaves the shared one unchanged.
+It keeps the kernel and the packages of the shared image, so it refuses
+`--kernel`, `--cxl` and `--packages`.
 
 ## Use an image in another place
 
@@ -198,11 +243,43 @@ SSH_PORT=8081 ./run-guest-ssh.sh       # terminal 2
 
 ### Prebuilt image
 
-The FEMU team shares a prebuilt Ubuntu 20.04 image on request through the
-[FEMU VM image form](https://forms.gle/nEZaEe2fkj5B1bxt9). Extract it to
-`~/images/` and rename it to `u20s.qcow2`. It holds Ubuntu 20.04; issue #57
-reports Linux 5.4, which runs OCSSD but not ZNS. Log in with `ssh -p 8080 <user>@localhost`, using the account
-described with the image.
+The FEMU team publishes a prebuilt Ubuntu 26.04 image (Linux 7.0) with
+`nvme-cli` and `fio`. One command downloads it, checks its SHA-256 and adds
+your own SSH key. From `build-femu/`:
+
+```sh
+./femu-get-image.sh
+```
+
+```
+ femu-get-image.sh
+   4 short questions (Enter at "Name" stays anonymous)
+     --> the answers go to the FEMU user form
+   download femu-guest-26.04.qcow2 + .sha256 + .manifest
+     --> verify the image name, SHA-256 and SHAREABLE=1
+   make-guest-image.sh --personalize --> ~/images/u20s.qcow2 with your key
+```
+
+Keep both release files beside the shared image. Use a fresh output
+directory with `-o DIR` if a download already exists. To personalize a
+verified shared image again, run `make-guest-image.sh --personalize`
+with the path to that image and `-n` followed by a new file name.
+
+FEMU asks who downloads the image, to learn about its user community. The
+script sends your name, email, organization and advisor to the
+[FEMU user form](https://forms.gle/nEZaEe2fkj5B1bxt9). The FEMU team does
+not sell or share them. `--dry-run` prints the exact data before anything
+leaves your host. Without a terminal, pass the answers as options:
+
+```sh
+./femu-get-image.sh --user-name "Ann Lee" --email ann@example.edu \
+    --org "Example University"
+./femu-get-image.sh --anonymous
+```
+
+Then boot it with any `run-*.sh` script and log in with
+`./run-guest-ssh.sh`. The image cannot run OCSSD, because Linux 7.0 has no
+LightNVM.
 
 ### Install from an ISO
 

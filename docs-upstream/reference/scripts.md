@@ -3,12 +3,12 @@ title: "Scripts and tools"
 description: "Every script and tool shipped under hw/femu/scripts/ and hw/femu/tools/: what it does, its arguments and the environment variables it reads. The top-level..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/reference/scripts.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/scripts.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/scripts.md`](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/docs/reference/scripts.md) at FEMU `52b29012f` (2026-12-02), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/scripts.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/scripts.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -31,13 +31,14 @@ reference. Do not use them.
 | `femu-compile.sh` | `build-femu/` | Runs `make clean`, then `../configure --enable-kvm --target-list=x86_64-softmmu --enable-slirp --disable-libnfs --disable-libiscsi --disable-curl`, then `make` with one job per CPU. `--enable-csd-ubpf` adds uBPF CSD programs, `--enable-csd-ubpf=PATH` uses the uBPF tree at `PATH`, and `--werror` makes a compiler warning fail the build. Without that flag the script disables warnings as errors, since a newer compiler can warn in QEMU code. Any other argument is an error. See [build.md](../getting-started/build.md). |
 | `build-guest-kernel.sh` | the FEMU tree, `OUTDIR` | Downloads Linux 6.12.117, checks its SHA-256, merges `tests/functional/guest.config` into `tinyconfig` and builds `OUTDIR/bzImage`. It fails when an option of the fragment does not stay `=y`. Needs `libelf-dev`, `flex`, `bison` and `bc`. See [guest boot test](../guides/testing.md#guest-boot-test). |
 | `build-guest-initramfs.sh` | the FEMU tree, `OUTDIR` | Builds `OUTDIR/initramfs.cpio.gz` from a static busybox (`BUSYBOX=`, default `/usr/bin/busybox`), the static `femu-guest-check` helper and `tests/functional/init`. |
-| `femu-copy-scripts.sh` | `build-femu/` | Copies `pkgdep.sh`, `femu-compile.sh`, `make-guest-image.sh`, `run-guest-ssh.sh`, the `run-blackbox.sh`, `run-blackbox-fdp.sh`, `run-whitebox.sh`, `run-nossd.sh`, `run-zns.sh`, `run-csd.sh` and `run-kvssd.sh` launchers, `pin.sh` and `ftk/` into the current directory, overwriting earlier copies. It does not copy `run-cxlssd.sh`, `ssd-config.sh`, `configs/` or the guest tools; run those from `../femu-scripts/`. |
+| `femu-copy-scripts.sh` | `build-femu/` | Copies `pkgdep.sh`, `femu-compile.sh`, `make-guest-image.sh`, `femu-get-image.sh`, `run-guest-ssh.sh`, the `run-blackbox.sh`, `run-blackbox-fdp.sh`, `run-whitebox.sh`, `run-nossd.sh`, `run-zns.sh`, `run-csd.sh` and `run-kvssd.sh` launchers, `pin.sh` and `ftk/` into the current directory, overwriting earlier copies. It does not copy `run-cxlssd.sh`, `ssd-config.sh`, `configs/` or the guest tools; run those from `../femu-scripts/`. |
 
 ## Guest image and access
 
 | Script | What it does | Arguments and environment |
 | --- | --- | --- |
-| `make-guest-image.sh` | Builds an Ubuntu 24.04 guest image from a pinned cloud image serial. It checks the download against a pinned SHA-256 and Ubuntu's SHA256 sums, and their signature when `gpgv` and the Ubuntu keyring are installed, with user `femu`, an SSH key, a serial console, `nvme-cli`, `fio` and the kernel you ask for. A second boot checks the kernel and the tools. It writes a standalone qcow2 with a `.sha256` and a `.manifest`. Needs no root, but needs access to `/dev/kvm` unless you pass `--no-kvm`. See [guest-image.md](../getting-started/guest-image.md). | `-o DIR` output directory, `-n FILE` image name (default `u20s.qcow2`, the name the launchers expect), `-s SIZE` (default `32G`), `-k FILE` public key, `-p PW` console password, `--kernel VERSION` (`distro`, an Ubuntu ABI such as `6.8.0-31`, or a mainline version such as `6.12.40`; mainline needs `genisoimage`, `xorriso` or `mkisofs`), `--base-serial S` (`YYYYMMDD[.N]` or `latest`), `--base-sha256 HEX`, `--cache DIR`, `--compress`, `--cxl` adds `ndctl`, `daxctl` and `cxl-cli`, `--packages LIST` extra packages, `--qemu PATH`, `--qemu-img PATH`, `--no-kvm`, `--timeout SEC` per boot (default 1800), `-f` replace an existing image, `--self-test` checks the parsers and exits. Reads `IMGDIR` (default output directory `$HOME/images`), `QEMU` and `QEMU_IMG`. |
+| `femu-get-image.sh` | Downloads the prebuilt guest image, checks its SHA-256 against the checksum file and verifies the name, digest and `SHAREABLE=1` in the manifest, and adds your SSH key with `make-guest-image.sh --personalize`. It sends your name, email, organization and advisor to the FEMU user form; `--anonymous` sends only the word "anonymous"; `--dry-run` prints the data first. It refuses an existing output name before it posts the form or downloads. | `--user-name NAME`, `--email ADDR`, `--org ORG`, `--advisor NAME`, `--anonymous`, `--dry-run`, `-o DIR`/`--outdir`, `-n FILE`/`--image-name` (default `u20s.qcow2`), `--release R` (default 26.04), `--no-personalize`, `--url URL`, `--self-test`, `-h`. Reads `IMGDIR` (default `$HOME/images`) and `FEMU_IMAGE_URL`. |
+| `make-guest-image.sh` | Builds an Ubuntu 24.04 (or, with `--release 26.04`, 26.04) guest image from a pinned cloud image serial. `--shareable` builds an image with no key, host keys or machine ID, wipes free space and trims, so a deleted secret cannot reach the shared qcow2, and `--personalize` adds a user's key to such an image. It checks the download against a pinned SHA-256 and Ubuntu's SHA256 sums, and their signature when `gpgv` and the Ubuntu keyring are installed, with user `femu`, an SSH key, a serial console, `nvme-cli`, `fio` and the kernel you ask for. A second boot checks the kernel and the tools, and a shareable image also reports which cloud-init units the release has. It writes a standalone qcow2 with a `.sha256` and a `.manifest`. Needs no root, but needs access to `/dev/kvm` unless you pass `--no-kvm`. See [guest-image.md](../getting-started/guest-image.md). | `-o DIR` output directory, `-n FILE` image name (default `u20s.qcow2`, the name the launchers expect), `-s SIZE` (default `32G`), `-k FILE` public key, `-p PW` console password, `--kernel VERSION` (`distro`, an Ubuntu ABI such as `6.8.0-31`, or a mainline version such as `6.12.40`; mainline needs `genisoimage`, `xorriso` or `mkisofs`), `--base-serial S` (`YYYYMMDD[.N]` or `latest`), `--base-sha256 HEX`, `--cache DIR`, `--compress`, `--cxl` adds `ndctl`, `daxctl` and `cxl-cli`, `--packages LIST` extra packages, `--qemu PATH`, `--qemu-img PATH`, `--no-kvm`, `--timeout SEC` per boot (default 1800), `-f` replace an existing image, `--self-test` checks the parsers and exits. `--personalize` needs a `.manifest` with `SHAREABLE=1` next to its source and refuses `--kernel`, `--cxl`, `--packages`, `--compress`, `--base-serial` and `--base-sha256`, which build a new image rather than key an existing one; `-s` may still grow it. Reads `IMGDIR` (default output directory `$HOME/images`), `QEMU` and `QEMU_IMG`. |
 | `run-guest-ssh.sh` | Logs in to a running guest built by `make-guest-image.sh`, or runs one command in it: `./run-guest-ssh.sh sudo nvme list`. | `IMGDIR` (default `$HOME/images`), `SSH_KEY` (default `$IMGDIR/femu-guest-key`), `SSH_PORT` (default 8080), `GUEST_USER` (default `femu`). |
 
 ## Launchers
@@ -126,12 +127,23 @@ The files in `configs/`:
 
 | File | Device |
 | --- | --- |
+| `cache-pressure.conf` | Shared DRAM capacity, buffered rewrite coalescing and stream replacement |
+| `fdp-wear.conf` | Wear-aware allocation within an FDP reclaim group |
+| `hybrid-mapping.conf` | Hybrid log blocks, cached translations and suspend cutoff |
+| `kv-compaction.conf` | Paced LSM merges, Bloom filters and repeated index probes |
+| `parallel-reads.conf` | Separate channel groups, sparse translation leaves and adaptive poller |
+| `retention.conf` | Wear and temperature dependent aging with read retry costs |
+| `streaming-compute.conf` | Pipelined memory staging and a shared PCIe link |
+| `thermal-budget.conf` | Channel power limits, hot-die derating and block variation |
 | `bbssd.conf` | BlackBox, 4 GiB, 8 channels of 8 LUNs |
 | `bbssd-overprovisioned.conf` | BlackBox sized with `op_pcent=10` |
 | `csd.conf` | Computational storage, the device of `run-csd.sh` without its no-effect scheduler properties |
 | `fdp.conf` | BlackBox with FDP on a `[subsys]` section |
 | `heterogeneous.conf` | One controller with a BlackBox, a ZNS and a NoSSD namespace |
 | `kvssd.conf` | Key-value SSD, the device of `run-kvssd.sh` |
+| `namespace-qos.conf` | Two 64 MiB BlackBox namespaces with separate channel groups, 20k IOPS each, 30k IOPS and 200 MB/s overall |
+| `native-tiers.conf` | 128 MiB BlackBox with SLC, MLC, TLC and QLC, recent overwrite placement and a GC write pointer |
+| `shared-nand.conf` | BlackBox, ZNS and KV namespaces of 64 MiB each sharing NAND channel bandwidth |
 | `nossd.conf` | NoSSD with link and firmware time from the NVMeCHA controller ([NoSSD](../modes/nossd.md#host-link-and-controller-firmware)) |
 | `ocssd.conf` | Open-Channel 2.0, the device of `run-whitebox.sh`; `lver = 1` selects 1.2 |
 | `qlc.conf` | BlackBox with QLC per-page-type timing |
@@ -226,10 +238,18 @@ Python 3 and no other package.
 | `femu-config-check.py` | Starts QEMU under qtest with the given options and no guest, then reports either FEMU's refusal or the configuration it builds: capacity, geometry, over-provisioning, line or reclaim unit size, zones, mode and NAND timing per namespace, and QEMU's warnings. `--manifest FILE` also writes the host, the build and the source of each property value. See [check a configuration](../guides/debugging.md#check-a-configuration-without-a-guest). | `[--json] [--manifest FILE] [--qemu BINARY] [--timeout SEC] [--] QEMU-OPTIONS`, or the value of one `-device` option; `--self-test` checks the tool. Exits 0 accepted, 1 refused, 2 when the check failed. It loads `femu-stat.py` from its own directory. |
 | `femu-steady-state.py` | Reports the first round where a series of per-round results is at steady state, by the SNIA PTS rule: over the last 5 rounds, the spread is at most 20% and the least-squares trend at most 10% of the average. See [repeatable numbers](../guides/measuring.md#repeatable-numbers). | `[--window W] [--excursion P] [--slope P] [--column N] [--metric iops\|bw\|lat_mean] [--json] [FILE...]`: fio JSON outputs, one per round, or one value per line; `--self-test` checks the tool. Exits 0 steady, 1 not steady, 2 on an input error. |
 | `femu-trace2csv.py` | Turns the `femu_cqe` lines of a QEMU trace log (`-trace femu_cqe -D femu.log`) into a CSV I/O trace: ISO 8601 time (`-msg timestamp=on`), completion queue, command ID, opcode, starting LBA, blocks, status and modelled time. | `[LOG]` (stdin when absent); `--self-test` checks the parser. |
+| `femu-phases.py` | Compare phase, queue depth and in-flight time across traces. | `[--window-ns N] [--align-start] [--html FILE] TRACE...` |
+| `femu-stages.py` | Convert `femu_io_stages` log events to per-command CSV. | `[LOG]`, defaults to standard input |
+| `femu-optimize.py` | [Fit NAND timings](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/scripts/calib/emulation.md) by replaying reference FEMU traces on fresh emulated devices. | `--qemu BINARY --fit TRACE --held TRACE --vary KEY=LOW:HIGH [--budget N] [--repeat N] [--weights IOPS P50 P99]` plus replay device options |
+| `femu_replay.py` | [Replay directly against FEMU](../guides/trace-replay.md#replay-directly-against-femu) over qtest and collect a new trace across queues and namespaces. | `--qemu BINARY [--mode MODE] [--size-mb N] [--namespaces N] [--block-size N] [--speed F] [--depth N] [--timing KEY=NS] [--deterministic] [--from-checkpoint FILE] [--save-checkpoint FILE] [--manifest FILE] TRACE OUTPUT` |
+| `femu-diff-replay.py` | Differential replay oracle comparing QEMU `x-replay-clock` against standalone `femu-model` across BBSSD, FDP, ZNS and post-checkpoint continuation. | `--qemu BINARY --femu-model BINARY [--modes bbssd,fdp,znssd] [--check-checkpoint]`; `--self-test` checks planted mismatches |
+| `femu-baseline-verify.py` | Runs `femu_replay.py --deterministic` three times and verifies identical trace and checkpoint SHA-256 digests, plus optional capacity realization probes. | `--qemu BINARY [--runs N] [--write-golden FILE] [--compare-golden FILE] [--rss-probe FILE]`; `--self-test` plants faults |
+| `femu-scale-bench.py` | Benchmarks multi-terabyte (`8`, `32`, `100` TiB) sparse BBSSD realization, spread 32 KiB writes/reads, NVMe DSM Deallocate page reclamation, Schema 3 sparse checkpoint size and peak restore `VmHWM` across `mapping=page` and `mapping=coarse-iu`. | `--qemu BINARY [--sizes-tb 8,32,100] [--mappings page,coarse-iu] [--use-memdev] [--extents N] [--out FILE]`; `--self-test` checks geometry and LBA spread math |
+| `calib/calib-profile-manifest.py` | Builds and validates `.nprof` calibration provenance manifests (`synthetic`, `literature`, `calibrated`, `validated`) with held-out error gates. | `--profile FILE --out FILE [--fit-p50-pct F --fit-p99-pct F --heldout-p50-pct F --heldout-p99-pct F]`, `--verify FILE` or `--self-test` |
 | `femu-trace2fio.py` | Checks an `io_trace` CSV file line by line, prints a shape report (command mix, request sizes, queues, depth between fetch and CQE, gaps between fetches, bursts, sequential share) and writes an fio version 3 I/O log for `fio --read_iolog`. A wrong line stops it with the line number. It counts each command that it cannot replay. See [trace replay and I/O shapes](../guides/trace-replay.md). | `--block-size BYTES [--nsid N] [--device-size BYTES] [--iolog OUT --filename PATH] [--time-scale F] [--lba-scale F] [--strict] [--buckets N] [--burst-gap NS] TRACE` (`-` is stdin); `--self-test` plants faults and compares the output of a built-in trace. Exit status 1 for a trace that fails a check. |
 | `femu-trace-import.py` | Turns a public trace into an `io_trace` file for `femu-trace2fio.py`: MSR Cambridge and Tencent CBS (SNIA IOTTA), Alibaba block traces 2020, and Meta CacheLib key-value traces through a FIFO flash cache model. It selects one volume, rounds byte ranges to whole blocks, splits ranges above 65536 blocks and folds a large volume onto the device. A bad line stops it with the line number. See [import a public trace](../guides/trace-replay.md#import-a-public-trace). | `--format msr\|alibaba\|tencent\|cachelib --block-size BYTES --device-size BYTES --out OUT [--volume ID] [--fold none\|wrap\|scale] [--volume-size BYTES \| --volume-sizes FILE] [--time-unit U] [--spread] [--rate N] [--duration SEC] [--limit N] [--max-bad N] TRACE` (`--time-unit` is necessary for tencent and for a cachelib `op_time` column) (`-` is stdin, `.gz` is read as gzip); `--list-volumes`; `--self-test` converts the fixtures in `trace-fixtures/`. Exit status 1 for a trace that fails a check. |
 | `femu-prom.py` | Serves the `query-femu` counters of every `femu` device of a running VM at `/metrics` in the Prometheus text format: page and erase counters, WAF and line counts, labelled by device and namespace. Each scrape reads the device again. It loads `femu-stat.py` from its own directory. | `SOCKET`, `--port PORT` (9813), `--bind ADDR` (127.0.0.1), `--once` prints one exposition; `--source query-stats` reads every device with one [`query-stats`](query-stats.md) call instead, which does not wait for the FTL thread; `--self-test` renders canned replies without QEMU. |
-| `femu-stat.py` | Shows the FTL counters of each `femu` device of a running VM, like `top`: pages, WAF since start and over the interval, rates, line, reclaim unit and zone counts, and I/O stage times. It polls QMP `query-femu` and `query-femu-stages` and never resets the counts. See [live counters](../guides/measuring.md#live-counters-on-the-host-femu-stat). | `SOCKET` (a Unix socket path or `HOST:PORT`), `--interval SEC`, `--count N`, `--once`, `--json`, `--ns LIST`, `--path QOMPATH`; `--self-test --qemu BINARY` checks the tool under qtest. Exits 2 on a connection error. |
+| `femu-stat.py` | Shows the FTL counters of each `femu` device of a running VM, like `top`: pages, WAF since start and over the interval, rates, line, reclaim unit and zone counts, and I/O stage times. It polls QMP `query-femu` and `query-femu-stages` and never resets the counts. See [live counters](../guides/measuring.md#live-counters-on-the-host-femu-stat). | `SOCKET` (a Unix socket path or `HOST:PORT`), `--interval SEC`, `--count N`, `--once`, `--json`, `--ns LIST`, `--path QOMPATH`, `--memory`, `--phases`, `--grant-bytes N`, `--reload-nand FILE`; `--self-test --qemu BINARY` checks the tool under qtest. Exits 2 on a connection error. |
 
 ## Workload shapes: `hw/femu/scripts/fio/`
 
@@ -280,6 +300,7 @@ explains each.
 | `release-notes.py` | `TAG`, `--check` or `--self-test`; prints the changelog section of a release tag, or checks the changelog layout (an Unreleased section first, then releases newest first); CI and the release check run it |
 | `check-container.py` | no argument, `--root DIR` or `--self-test`; checks that `hw/femu/container/Containerfile` pins its base image by digest and `UBUNTU_SNAPSHOT` by a fixed default, installs the CI build list plus a fixed set of extras, and that `.devcontainer/devcontainer.json` and `.dockerignore` match it. See [container.md](../getting-started/container.md) |
 | `check-unit-tests.py` | no argument, `--meson-names`, `--listed FILE` or `--self-test`; checks that each `tests/unit/test-*.c` is in `tests/meson.build` or `tests/Makefile`, and that the `femu-unit` suite lists every meson unit test |
+| `check-model-deps.py` | `[--repo DIR] [--audit]` or `--self-test`; enforces the three-tier header and symbol boundary so Tier-1 public model headers stay standard C and Tier-2 storage/media model files never include `nvme.h`, controller structs or BQL calls |
 | `check-doc-examples.py` | `--lint`, `--list`, `--self-test`, `--qemu BINARY`, `--qos-test BINARY`, `--only NAME`, `--timeout SEC`, `[PATH...]`; checks every code block's tag and runs the tagged examples |
 
 ## Teaching labs: `hw/femu/scripts/labs/`
@@ -298,6 +319,19 @@ nvme-cli and Python 3.
 | `lab-fdp.sh` | `fdp` or `untagged`, then `all`, `prefill` or `run`; `LAB_NG` (default `/dev/ng0n1`) | Lab 4: the two-region job of tutorial 04, with or without placement |
 | `lab-waf-model.py` | `uniform`, `classes`, `dftl` or `--self-test`; runs on the host | The paper models of the labs: the FIFO log with the FEMU GC thresholds, the classes model, and the CMT miss ratio |
 
+## Standalone storage model runner: `hw/femu/tools/femu-model/`
+
+`femu-model` links the decoupled Tier-2 BBSSD, FDP and ZNS storage and NAND
+media engines with `qemuutil` alone (no QEMU system emulation). Both
+`ninja -C build` (`build/hw/femu/tests/femu-model`) and
+`make -C hw/femu/tests femu-model` build it. It replays `io_trace` CSV
+files (`--mode bbssd|fdp|znssd --trace IN.csv --output OUT.csv`), saves and
+restores BBSSD checkpoints (`--save-checkpoint` / `--from-checkpoint`), and
+runs synthetic throughput sweeps (`--bench-ops N`), printing JSON summary
+counters (`host_write_pages`, `nand_write_pages`, `gc_write_pages`,
+`total_erases`, `waf_x1000`, `victim_digest`). See
+[trace replay](../guides/trace-replay.md#standalone-model-replay-and-differential-oracle).
+
 ## CXL caching API tools: `hw/femu/tools/cca/`
 
 Guest code for `femu-cxl-ssd,cca=on`. `make -C hw/femu/tools/cca` in the
@@ -306,7 +340,7 @@ guest builds `libcca.a`, the `ccactl` command and the `cca-test` self-test.
 runs the self-test as root, logging to `cca-guest-YYYYMMDD-HHMMSS.log` by
 default.
 See [the caching API guide](../features/cxl-cca.md) and the
-[tool README](https://github.com/MoatLab/FEMU/blob/52b29012f2277796e6d25b1c113f3985dfce6e78/hw/femu/tools/cca/README.md).
+[tool README](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/tools/cca/README.md).
 
 ## Legacy scripts
 
