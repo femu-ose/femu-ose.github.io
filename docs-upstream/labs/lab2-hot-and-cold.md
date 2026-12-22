@@ -3,12 +3,12 @@ title: "Lab 2: hot and cold data"
 description: "and you predict for which workloads that lowers the WAF. You then see why a victim policy that looks at age helps only after the separation."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/docs/labs/lab2-hot-and-cold.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/labs/lab2-hot-and-cold.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/labs/lab2-hot-and-cold.md`](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/docs/labs/lab2-hot-and-cold.md) at FEMU `45ea17108` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/labs/lab2-hot-and-cold.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/labs/lab2-hot-and-cold.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 

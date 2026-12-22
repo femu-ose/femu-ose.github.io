@@ -3,12 +3,12 @@ title: "Where to start"
 description: "This page lists work that needs no design decision and no private hardware. Each task names the file to open, the check that proves it, and the limit of its..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/docs/development/good-first-tasks.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/development/good-first-tasks.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/development/good-first-tasks.md`](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/docs/development/good-first-tasks.md) at FEMU `45ea17108` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/development/good-first-tasks.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/development/good-first-tasks.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -16,7 +16,7 @@ This page is [`hw/femu/docs/development/good-first-tasks.md`](https://github.com
 This page lists work that needs no design decision and no private
 hardware. Each task names the file to open, the check that proves it, and
 the limit of its scope. Open an issue first, as
-[CONTRIBUTING](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/CONTRIBUTING.md) asks, so the direction is agreed.
+[CONTRIBUTING](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/CONTRIBUTING.md) asks, so the direction is agreed.
 
 ```
  good first task --> read its check --> make the check pass --> pull request
@@ -38,7 +38,7 @@ make -C hw/femu/tests check QEMU=$PWD/build/qemu-system-x86_64 \
 
 `intc_thresh` and `intc_time` set interrupt coalescing to a count and a
 time. No test names either property, so
-[`untested-properties.list`](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/tests/untested-properties.list) lists
+[`untested-properties.list`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/tests/untested-properties.list) lists
 both. Write one qtest in `hw/femu/tests/qtest/` that sets each property
 at a low value and reads back the coalesced count.
 
@@ -100,7 +100,7 @@ at zero is a bug report that needs no fix in the first draft.
 [`reference/combinations.md`](../reference/combinations.md) is
 generated from the refusal messages in the code. Pick one message and add
 a qtest that starts that combination and reads the same message back.
-[`scripts/gen-combinations.py`](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/scripts/gen-combinations.py) finds
+[`scripts/gen-combinations.py`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/scripts/gen-combinations.py) finds
 the message, so the test can name it exactly.
 
 ## 10. Improve one property description
