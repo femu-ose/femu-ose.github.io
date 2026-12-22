@@ -3,12 +3,12 @@ title: "Scripts and tools"
 description: "Every script and tool shipped under hw/femu/scripts/ and hw/femu/tools/: what it does, its arguments and the environment variables it reads. The top-level..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/scripts.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/docs/reference/scripts.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/scripts.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/reference/scripts.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/scripts.md`](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/docs/reference/scripts.md) at FEMU `45ea17108` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -240,7 +240,7 @@ Python 3 and no other package.
 | `femu-trace2csv.py` | Turns the `femu_cqe` lines of a QEMU trace log (`-trace femu_cqe -D femu.log`) into a CSV I/O trace: ISO 8601 time (`-msg timestamp=on`), completion queue, command ID, opcode, starting LBA, blocks, status and modelled time. | `[LOG]` (stdin when absent); `--self-test` checks the parser. |
 | `femu-phases.py` | Compare phase, queue depth and in-flight time across traces. | `[--window-ns N] [--align-start] [--html FILE] TRACE...` |
 | `femu-stages.py` | Convert `femu_io_stages` log events to per-command CSV. | `[LOG]`, defaults to standard input |
-| `femu-optimize.py` | [Fit NAND timings](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/scripts/calib/emulation.md) by replaying reference FEMU traces on fresh emulated devices. | `--qemu BINARY --fit TRACE --held TRACE --vary KEY=LOW:HIGH [--budget N] [--repeat N] [--weights IOPS P50 P99]` plus replay device options |
+| `femu-optimize.py` | [Fit NAND timings](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/scripts/calib/emulation.md) by replaying reference FEMU traces on fresh emulated devices. | `--qemu BINARY --fit TRACE --held TRACE --vary KEY=LOW:HIGH [--budget N] [--repeat N] [--weights IOPS P50 P99]` plus replay device options |
 | `femu_replay.py` | [Replay directly against FEMU](../guides/trace-replay.md#replay-directly-against-femu) over qtest and collect a new trace across queues and namespaces. | `--qemu BINARY [--mode MODE] [--size-mb N] [--namespaces N] [--block-size N] [--speed F] [--depth N] [--timing KEY=NS] [--deterministic] [--from-checkpoint FILE] [--save-checkpoint FILE] [--manifest FILE] TRACE OUTPUT` |
 | `femu-diff-replay.py` | Differential replay oracle comparing QEMU `x-replay-clock` against standalone `femu-model` across BBSSD, FDP, ZNS and post-checkpoint continuation. | `--qemu BINARY --femu-model BINARY [--modes bbssd,fdp,znssd] [--check-checkpoint]`; `--self-test` checks planted mismatches |
 | `femu-baseline-verify.py` | Runs `femu_replay.py --deterministic` three times and verifies identical trace and checkpoint SHA-256 digests, plus optional capacity realization probes. | `--qemu BINARY [--runs N] [--write-golden FILE] [--compare-golden FILE] [--rss-probe FILE]`; `--self-test` plants faults |
@@ -340,7 +340,7 @@ guest builds `libcca.a`, the `ccactl` command and the `cca-test` self-test.
 runs the self-test as root, logging to `cca-guest-YYYYMMDD-HHMMSS.log` by
 default.
 See [the caching API guide](../features/cxl-cca.md) and the
-[tool README](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/tools/cca/README.md).
+[tool README](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/tools/cca/README.md).
 
 ## Legacy scripts
 

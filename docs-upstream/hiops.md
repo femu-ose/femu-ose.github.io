@@ -3,12 +3,12 @@ title: "FEMU high-IOPS (NoSSD) \u2014 optimizations, results, and reproduction"
 description: "This document describes a set of optimizations that let FEMU's NoSSD mode (-device femu with no FTL \u2014 an SCM/NVRAM-style zero-latency device) sustain high..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/HIOPS.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/docs/HIOPS.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/HIOPS.md`](https://github.com/MoatLab/FEMU/blob/3e875ae1d0e195ce9233dd8ed19781d91537bd37/hw/femu/docs/HIOPS.md) at FEMU `3e875ae1d` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/HIOPS.md`](https://github.com/MoatLab/FEMU/blob/45ea1710838a4f56735c5584604f5aaccc7ab5a8/hw/femu/docs/HIOPS.md) at FEMU `45ea17108` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -48,8 +48,8 @@ no effect on bbssd/zns/ocssd/csd.
 | Shadow doorbell | Publish the dbbuf eventidx one slot behind the ring position so the guest actually suppresses its SQ-tail / CQ-head doorbell MMIO (each a VM-exit), and cache `last_eventidx` per queue so idle/unchanged sweeps avoid touching the guest cache line. |
 | Scaling | Shard the per-I/O accounting into cacheline-isolated per-poller counters (removes a shared-line ping-pong across pollers/sockets). |
 | Scaling | Decouple poller threads from queues: `poller_ratio` lets M pollers each sweep a round-robin shard of N≥M queues (default 1 = one poller per queue). |
-| NoSSD fast path | Complete zero-latency NoSSD I/O inline in the SQ sweep (`hiops_inline`, default on) via `nvme_nossd_inline_burst()`: batch SQ head, CQ tail/phase, poller counters, and interrupt-coalescing updates across each burst without per-I/O `NvmeRequest` allocation or CQ head polling, and skip `nvme_process_cq_cpl()` when no ring/heap/backlog/IC work is pending. |
-| Direct DMA copy | Cache guest-RAM GPA-to-HVA sections at dataplane start (`hiops_rawmap`, default on) for direct 1-or-2 PRP copies in both NoSSD and BBSSD (automatically bypassed under `migratable=on`, TCG, vIOMMU, or fuzzing). |
+| NoSSD fast path | Complete zero-latency NoSSD I/O inline in the SQ sweep (`hiops_inline`, default on) via `nvme_nossd_inline_burst()`: batch SQ head, CQ tail/phase, poller counters, and interrupt-coalescing updates across each burst without per-I/O `NvmeRequest` allocation or CQ head polling, pipeline 4-way cross-I/O prefetches for <= 512 B reads (-42% L1D load misses), and skip `nvme_process_cq_cpl()` when no ring/heap/backlog/IC work is pending. |
+| Direct DMA copy & Intel DSA | Cache guest-RAM GPA-to-HVA sections at dataplane start (`hiops_rawmap`, default on) for direct 1-or-2 PRP copies in both NoSSD and BBSSD. Optional `hiops_dsa=on` (with `dsa_min_copy` and `FEMU_DSA_RATIO` hybrid CPU+DSA split, configured via `scripts/dsa-setup.sh` or `FEMU_DSA_PCI`) offloads qualifying BBSSD reads asynchronously to Intel DSA during the FTL+NAND latency window, falling back cleanly to CPU copy when unavailable. |
 | BBSSD ring & FTL scaling | Lock-free per-domain `to_ftl_w[slot]` rings (`ftl_workers`), batched SQ->FTL submission enqueues (`NvmeFtlBatch`), coalesced same-poller FTL->poller returns (`femu_ftl_run_domain_batch`), inline `femu_ring_count()`/`enqueue()`/`dequeue()`, and an already-due completion fast path bypassing `pqueue` for ultra-low-latency NAND. |
 | Poller quiesce | Amortize the poller quiesce handshake in busy-poll mode, removing two per-sweep full memory barriers (`smp_mb()`) from every mode's poller loop. |
 | Backend TLB | Prefer explicit 2 MiB hugetlb backing (falling back to anonymous heap + `MADV_HUGEPAGE`) for the internal DRAM backend. |
