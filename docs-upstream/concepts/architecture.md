@@ -3,12 +3,12 @@ title: "FEMU architecture"
 description: "FEMU is QEMU with a set of emulated storage devices under hw/femu/. This page describes those devices as a stack of layers, from what the guest sees down to..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/concepts/architecture.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/571ff9b0881370c20966aa6477c54e9767976f69/hw/femu/docs/concepts/architecture.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/concepts/architecture.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/concepts/architecture.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/concepts/architecture.md`](https://github.com/MoatLab/FEMU/blob/571ff9b0881370c20966aa6477c54e9767976f69/hw/femu/docs/concepts/architecture.md) at FEMU `571ff9b08` (2026-12-23), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -142,10 +142,12 @@ Each poller owns three structures, all indexed by poller number:
 
 - `to_ftl[i]`: a ring of requests waiting for timing.
 - `to_poller[i]`: a ring of timed requests coming back from the FTL thread.
-- `pq[i]`: a priority queue of timed requests, ordered by completion time.
+- `pq[i]`: a completion deadline queue of timed requests, ordered by completion
+  time.
 
-The rings are in `hw/femu/lib/rte_ring.c` and the priority queue in
-`hw/femu/lib/pqueue.c`.
+The rings are in `hw/femu/lib/rte_ring.c` and the completion deadline queue in
+`hw/femu/inc/cpl-queue.h` (while `hw/femu/lib/pqueue.c` backs FTL garbage
+collection victim heaps).
 
 ### I/O dispatch
 

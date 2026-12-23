@@ -3,12 +3,12 @@ title: "FEMU design"
 description: "This is the design document for FEMU's emulated storage devices. It explains how FEMU is built, one component per chapter, so you can predict what a..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/design/README.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/571ff9b0881370c20966aa6477c54e9767976f69/hw/femu/docs/design/README.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/README.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/design/README.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/README.md`](https://github.com/MoatLab/FEMU/blob/571ff9b0881370c20966aa6477c54e9767976f69/hw/femu/docs/design/README.md) at FEMU `571ff9b08` (2026-12-23), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -388,7 +388,7 @@ vCPUs keep running.
 | LUN | a NAND die that runs one operation at a time; channels hold LUNs |
 | NoSSD | `femu_mode=2`, the default: NVMe backed by memory with no media timing |
 | OCSSD | Open-Channel SSD, `femu_mode=0`: the host addresses NAND directly |
-| `pq[i]` | poller `i`'s min-heap of timed requests, ordered by `expire_time` |
+| `pq[i]` | poller `i`'s completion deadline queue (`FemuCplQueue`), ordered by `expire_time` |
 | PRP, SGL | the two ways an NVMe command describes its data buffers |
 | Poller | a `femu-poller` thread that fetches I/O commands and posts completions |
 | Realize | QEMU's device construction step; property checks happen here |
@@ -410,7 +410,7 @@ vCPUs keep running.
 | `hw/femu/nand/`, `hw/femu/ocssd/oc-timing.c` | NAND timing |
 | `hw/femu/backend/dram.c` | the memory backend |
 | `hw/femu/cxlssd/` | the CXL SSD |
-| `hw/femu/lib/` | rings and the priority queue |
+| `hw/femu/lib/`, `hw/femu/inc/cpl-queue.h` | rings, FTL victim priority queue, and poller completion deadline queue |
 | `hw/femu/nvme.h` | shared structures, constants and the mode enum |
 
 [Code structure](../development/code-structure.md) lists every file.
