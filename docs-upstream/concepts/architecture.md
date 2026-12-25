@@ -3,12 +3,12 @@ title: "FEMU architecture"
 description: "FEMU is QEMU with a set of emulated storage devices under hw/femu/. This page describes those devices as a stack of layers, from what the guest sees down to..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/571ff9b0881370c20966aa6477c54e9767976f69/hw/femu/docs/concepts/architecture.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/concepts/architecture.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/concepts/architecture.md`](https://github.com/MoatLab/FEMU/blob/571ff9b0881370c20966aa6477c54e9767976f69/hw/femu/docs/concepts/architecture.md) at FEMU `571ff9b08` (2026-12-23), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/concepts/architecture.md`](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/concepts/architecture.md) at FEMU `ed9c29a08` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -40,6 +40,50 @@ and stores are served on the vCPU thread that issued them. The
 
 *Figure: FEMU's six layers, the code that implements each one, and the thread that runs it; data is copied from the frontend straight to the memory backend, past the FTL and NAND model.*
 
+```mermaid
+flowchart TB
+    guest["Guest OS: NVMe driver, CXL driver"]
+
+    subgraph L1["1. Guest-visible interface"]
+        femu["femu: NVMe controller on PCIe"]
+        subsys["femu-subsys: NVMe subsystem"]
+        cxl["femu-cxl-ssd: CXL Type-3 memory device"]
+    end
+
+    subgraph L2["2. Frontend"]
+        fe["doorbells, queues, pollers, admin and I/O dispatch"]
+        cache["CXL page cache and direct mapping"]
+    end
+
+    subgraph L3["3. Mode backends"]
+        modes["NoSSD, BBSSD, ZNS, OCSSD, KV, CSD"]
+    end
+
+    subgraph L4["4. FTL"]
+        ftl["mapping, write buffer, GC, wear"]
+    end
+
+    subgraph L5["5. NAND media timing"]
+        nand["channels, LUNs, planes, cell types"]
+    end
+
+    subgraph L6["6. Memory backend"]
+        mem["host DRAM buffer or memory-backend object"]
+    end
+
+    guest --> femu
+    guest --> cxl
+    subsys -.- femu
+    femu --> fe
+    fe --> modes
+    modes --> ftl
+    ftl --> nand
+    cxl --> cache
+    cache --> ftl
+    modes -.->|data copy| mem
+    cache -.->|data copy| mem
+    nand ~~~ mem
+```
 
 Solid arrows carry commands and timing. Dotted arrows carry the data, which
 goes straight to the memory backend.
@@ -482,6 +526,7 @@ What happens to the next access to the same page depends on `der`:
 | `off` (default) | nothing | traps again; a hit with no media time |
 | `memslot` | the page is mapped as a one-page KVM memory slot alias (at most 1024 for all devices) | goes straight to host memory with no exit and no time charged; the page counts as dirty, so its eviction costs a program |
 | `cylon` | the page is mapped by writing the guest's EPT entry through a Cylon host kernel | goes straight to host memory; dirty state comes from EPT dirty bits |
+| `uffd` | the page is backed by stock-kernel Linux `userfaultfd` (`UFFDIO_REGISTER`/`UFFDIO_COPY`/`MADV_DONTNEED`) with automatic MMIO fallback | resident pages run without MMIO exits; evicted pages trap back through `userfaultfd` without a custom host kernel |
 
 A direct mapping is removed when its page is evicted, flushed or invalidated,
 and the next access traps again. Both direct modes map pages only in the
@@ -489,6 +534,47 @@ single-endpoint topology the design note describes; elsewhere accesses stay
 on MMIO. `der=memslot` fails realize under TCG. `der=cylon` fails realize
 without `cylon-kernel-ack=on`, and falls back to MMIO with a warning when the
 Cylon host kernel or the hugetlbfs backend is missing. The [CXL SSD design note](../cxlssd.md) gives the details.
+
+## Unified engine, plugins, sharding, and tiered backends
+
+FEMU separates its reusable media and FTL engine from QEMU's PCIe transport:
+
+- **Unified `libfemu-core.a`:** The NAND timing engine, BBSSD/ZNS/KV FTL
+  models, causal tracker, and `FemuPolicyOps` plugin loader compile into a
+  QEMU-free library (`hw/femu/tests/libfemu-core.a`). The same library drives
+  QEMU FEMU, the headless `femu-model` trace/aging simulator (with fast-forward
+  aging `--age-gb`/`--age-tbw`, Zipf skewness, and latency percentiles), and
+  standalone bare-metal/disaggregated transport daemons under
+  `hw/femu/tools/femu-transports/`: `femu-hostd` (`vfio-user` + Linux `ublk`)
+  and `femu-nvmf` (NVMe-oF/TCP 1.1 with FDP placement and shared JBOF DPU
+  pacing).
+- **Loadable policy plugins (`FemuPolicyOps` v1):** Researchers can swap FTL
+  victim selection, write placement, read-cache admission, wear leveling, and
+  GC pacing at startup via `policy_plugin=/path/to/plugin.so` and
+  `policy_plugin_arg=...` without modifying QEMU sources. See the SDK under
+  `hw/femu/tools/femu-plugin-sdk/` and ABI header `hw/femu/inc/femu-plugin.h`.
+- **Single-namespace lock-free sharded FTL:** Setting `ftl_shards=N` (with
+  `ftl_shard_stripe_kb`) stripes a single BBSSD namespace across `N`
+  independent shard workers with disjoint LPN, mapping, and GC state so
+  high-IOPS workloads scale past a single FTL thread.
+- **Tiered and zero-payload backends:** `backend_mode=sparse-file` (with
+  `backend_file=PATH`) backs multi-terabyte sparse virtual capacities on host
+  storage and reclaims trimmed ranges via `fallocate(FALLOC_FL_PUNCH_HOLE)`;
+  `backend_mode=metaonly` omits payload storage completely for metadata-only
+  scaling studies.
+- **Declarative SSD-DSL profiles:** Device, NAND, controller, FTL, CXL, and
+  HBF parameters can be described in versioned TOML/JSON presets under
+  `hw/femu/profiles/` and compiled into validated QEMU or `femu-model` flags
+  with `hw/femu/scripts/femu-profile.py`.
+- **Advanced silicon physics and NVMe 2.4 migration:** BBSSD optionally models
+  inline hardware compression (`inline_compress=fixed|lz4`,
+  `compress_ratio_pct`), inline content-hash deduplication (`inline_dedup`),
+  6/8-plane IMPR constraints and die peak-current droop (`impr_max_planes`,
+  `impr_same_pgtype`, `die_icc_max_ma`, `plane_read_ma`), cross-temperature
+  LDPC RBER (`rber_write_temp_c`, `rber_read_temp_c`) with progressive
+  soft-decision RVC sensing (`ldpc_soft_steps`, `ldpc_soft_step_ns`), and
+  NVMe 2.4 TP4159/TP4188 hardware live migration (`nvme_live_mig=on`, Admin
+  opcodes `0x26` CDQ/UDMQ, `0x21` Migration Send, `0x22` Migration Receive).
 
 ## Related pages
 

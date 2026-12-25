@@ -3,16 +3,21 @@ title: "CXL SSD design"
 description: "The opt-in femu-cxl-ssd device subclasses QEMU's CXL Type-3 device. It takes an ordinary volatile memory backend, preserving standard decoder translation,..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/cxlssd.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/cxlssd.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/cxlssd.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/cxlssd.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/cxlssd.md`](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/cxlssd.md) at FEMU `ed9c29a08` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
 
+<!--
+SPDX-License-Identifier: GPL-2.0-or-later
+-->
+
+# CXL SSD design
 
 The opt-in `femu-cxl-ssd` device subclasses QEMU's CXL Type-3 device. It takes
 an ordinary volatile memory backend, preserving standard decoder translation,
@@ -1341,7 +1346,7 @@ The read-only `nvme-link-blocks` property reports the number of blocks
 inherited at the latest attachment.
 
 While linked, `device_del` of the medium fails with "in use by NVMe controller
-&lt;id&gt;". A guest can still remove the medium by powering its root port slot
+<id>". A guest can still remove the medium by powering its root port slot
 off, which QEMU does without consulting unplug blockers. The medium then
 pauses the controller's pollers, stops its worker and leaves its FTL and its
 payload, still marked mapped, to the controller. The controller carries on as
@@ -1709,3 +1714,30 @@ For example, use `CXL_SIZE=96G CACHE_POLICY=clock PREFETCH_DEGREE=3` and
 supply guest boot arguments after the script name; they are passed to QEMU.
 The script changes no host tuning, allocates no huge pages itself and never
 invokes sudo.
+
+## High Bandwidth Flash (HBF), HDM-DB, `der=uffd`, and `femu-cxl-fabricd`
+
+`femu-cxl-ssd` includes four extensions for AI-era memory tiers and CXL 3.x
+fabrics:
+
+- **High Bandwidth Flash (`hbf=on`):** Models stacked 3D HBF dies and an
+  optional HBM read-buffer tier using `hbf-stacks`, `hbf-dies-per-stack`,
+  `hbf-planes-per-die`, `hbf-read-gbps`, `hbf-write-gbps`, `hbf-tile-bytes`,
+  `hbf-pe-limit`, and `hbf-hbm-cache-mb`. Runtime QOM counters expose
+  `hbf-tile-reads`, `hbf-tile-writes`, `hbf-hbm-hits`, `hbf-hbm-misses`,
+  `hbf-pe-cycles`, and `hbf-endurance-pct`. A reference preset lives in
+  `hw/femu/profiles/skhynix-hbf-512g.toml`, and a 4-tier AI campaign
+  (`C14_hbf_four_tier_ai`) is included in `hw/femu/tools/femu-ai-bench/`.
+- **CXL 3.x `HDM-DB` back-invalidation (`hdm-db=on`):** Tracks shared-extent
+  coherence traffic through runtime QOM counters `hdm-db-bi-sent`,
+  `hdm-db-bi-acked`, and `hdm-db-bi-conflicts`.
+- **Stock-kernel `der=uffd`:** Uses standard Linux `userfaultfd`
+  (`UFFDIO_API`, `UFFDIO_REGISTER`, `UFFDIO_COPY`, `MADV_DONTNEED`) so
+  cache-resident pages avoid repeated MMIO exits without requiring a custom
+  host kernel, falling back automatically to MMIO if `userfaultfd` is
+  unavailable.
+- **Multi-VM CXL 3.2 fabric daemon (`hw/femu/tools/femu-cxl-fabricd/`):**
+  Standalone Unix-socket daemon distributing a shared `memfd` pool via
+  `SCM_RIGHTS` to multiple QEMU VMs or host clients while enforcing exclusive
+  vs. shared DCD extent ownership and arbitrating `HDM-DB` back-invalidation
+  snoops.

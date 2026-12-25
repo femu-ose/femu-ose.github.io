@@ -3,14 +3,15 @@ title: "FEMU high-IOPS (NoSSD) \u2014 optimizations, results, and reproduction"
 description: "This document describes a set of optimizations that let FEMU's NoSSD mode (-device femu with no FTL \u2014 an SCM/NVRAM-style zero-latency device) sustain high..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/c258f32aef5a4024f354407e26854183ead0fc12/hw/femu/docs/HIOPS.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/HIOPS.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/HIOPS.md`](https://github.com/MoatLab/FEMU/blob/c258f32aef5a4024f354407e26854183ead0fc12/hw/femu/docs/HIOPS.md) at FEMU `c258f32ae` (2026-12-23), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/HIOPS.md`](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/HIOPS.md) at FEMU `ed9c29a08` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
+
 
 This document describes a set of optimizations that let FEMU's **NoSSD** mode
 (`-device femu` with no FTL — an SCM/NVRAM-style zero-latency device) sustain

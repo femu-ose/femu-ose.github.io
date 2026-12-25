@@ -154,6 +154,22 @@ compiler definitions, device properties, and host environment with a debug
 run. Logging, assertions, and debugger pauses change host execution cost, so
 collect performance results separately from instrumented debugging sessions.
 
+## Host-side live tools and digital-twin calibration
+
+In addition to guest-side NVMe log page `0xc0`, FEMU ships host-side tooling
+that needs no guest modifications:
+
+- **`femu-stat.py`** (`hw/femu/scripts/femu-stat.py`): terminal monitor over
+  QMP (`query-femu`, `query-femu-stages`).
+- **`femu-ui.py`** (`hw/femu/tools/femu-ui/femu-ui.py`): zero-dependency local
+  HTTP/SSE live SSD microscope rendering interactive SVG channel/die Gantt
+  timelines, block/RUH wear heatmaps, `io_stages` waterfalls, HBF/CXL tier
+  KPIs, and A/B manifest diffs.
+- **`femu-probe.py` & `femu-calibrate.py`** (`hw/femu/tools/femu-calib/`):
+  black-box SSD curve probe (`O_DIRECT` block device, file, or `femu-model`)
+  and coordinate-descent calibrator emitting validated SSD-DSL `.toml` presets
+  and `femu.calibration.v1` provenance reports.
+
 ## Reproducibility record
 
 Save the commit, expanded device arguments, guest kernel and tools, host CPU

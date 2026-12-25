@@ -3,12 +3,12 @@ title: "Scripts and tools"
 description: "Every script and tool shipped under hw/femu/scripts/ and hw/femu/tools/: what it does, its arguments and the environment variables it reads. The top-level..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/reference/scripts.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/reference/scripts.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/reference/scripts.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/reference/scripts.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/reference/scripts.md`](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/reference/scripts.md) at FEMU `ed9c29a08` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -161,6 +161,7 @@ FEMU_BIN=./qemu-system-x86_64 ../femu-scripts/ssd-config.sh ../femu-scripts/conf
 The launchers take no arguments. To boot a config, copy a launcher and put
 the output in place of its `-device femu` option, or call QEMU yourself:
 
+<!-- femu-untested: the options come from ssd-config.sh, which ssd-config-test.sh checks in CI -->
 ```bash
 QEMU_ARGS=$(FEMU_BIN=./qemu-system-x86_64 ../femu-scripts/ssd-config.sh my-ssd.conf)
 ./qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 4G $QEMU_ARGS ...
@@ -240,7 +241,7 @@ Python 3 and no other package.
 | `femu-trace2csv.py` | Turns the `femu_cqe` lines of a QEMU trace log (`-trace femu_cqe -D femu.log`) into a CSV I/O trace: ISO 8601 time (`-msg timestamp=on`), completion queue, command ID, opcode, starting LBA, blocks, status and modelled time. | `[LOG]` (stdin when absent); `--self-test` checks the parser. |
 | `femu-phases.py` | Compare phase, queue depth and in-flight time across traces. | `[--window-ns N] [--align-start] [--html FILE] TRACE...` |
 | `femu-stages.py` | Convert `femu_io_stages` log events to per-command CSV. | `[LOG]`, defaults to standard input |
-| `femu-optimize.py` | [Fit NAND timings](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/scripts/calib/emulation.md) by replaying reference FEMU traces on fresh emulated devices. | `--qemu BINARY --fit TRACE --held TRACE --vary KEY=LOW:HIGH [--budget N] [--repeat N] [--weights IOPS P50 P99]` plus replay device options |
+| `femu-optimize.py` | [Fit NAND timings](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/scripts/calib/emulation.md) by replaying reference FEMU traces on fresh emulated devices. | `--qemu BINARY --fit TRACE --held TRACE --vary KEY=LOW:HIGH [--budget N] [--repeat N] [--weights IOPS P50 P99]` plus replay device options |
 | `femu_replay.py` | [Replay directly against FEMU](../guides/trace-replay.md#replay-directly-against-femu) over qtest and collect a new trace across queues and namespaces. | `--qemu BINARY [--mode MODE] [--size-mb N] [--namespaces N] [--block-size N] [--speed F] [--depth N] [--timing KEY=NS] [--deterministic] [--from-checkpoint FILE] [--save-checkpoint FILE] [--manifest FILE] TRACE OUTPUT` |
 | `femu-diff-replay.py` | Differential replay oracle comparing QEMU `x-replay-clock` against standalone `femu-model` across BBSSD, FDP, ZNS and post-checkpoint continuation. | `--qemu BINARY --femu-model BINARY [--modes bbssd,fdp,znssd] [--check-checkpoint]`; `--self-test` checks planted mismatches |
 | `femu-baseline-verify.py` | Runs `femu_replay.py --deterministic` three times and verifies identical trace and checkpoint SHA-256 digests, plus optional capacity realization probes. | `--qemu BINARY [--runs N] [--write-golden FILE] [--compare-golden FILE] [--rss-probe FILE]`; `--self-test` plants faults |
@@ -340,7 +341,55 @@ guest builds `libcca.a`, the `ccactl` command and the `cca-test` self-test.
 runs the self-test as root, logging to `cca-guest-YYYYMMDD-HHMMSS.log` by
 default.
 See [the caching API guide](../features/cxl-cca.md) and the
-[tool README](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/tools/cca/README.md).
+[tool README](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/tools/cca/README.md).
+
+## AI-storage benchmark and campaign suite: `hw/femu/tools/femu-ai-bench/`
+
+Standalone C11 workload engine (`femu-ai-bench`) and Python 3 campaign
+orchestrator (`run_campaigns.py`) for closed-loop LLM KV-cache offloading,
+Mixture-of-Experts (MoE) top-`k` weight streaming, and 14 paper-analog flash
+and 4-tier HBM/CXL/HBF/NVMe experiments across `posix`, `io-uring`, `nvme-fdp`,
+`nvme-zns`, `nvme-kv`, `cxl-mmap` (with `cca` BAR5 cache pinning) and
+`nvme-csd`. Build and run both self-tests with
+`make -C hw/femu/tools/femu-ai-bench check`. See the
+[tool README](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/tools/femu-ai-bench/README.md).
+
+## Policy plugin SDK and SSD-DSL profiles
+
+- `hw/femu/scripts/femu-profile.py`: compiles declarative TOML/JSON SSD
+  profiles under `hw/femu/profiles/` (`solidigm-d5-p5336-qlc.toml`,
+  `samsung-pm9d3a-tlc.toml`, `kioxia-xlflash-g2-slc.toml`,
+  `dell-cd8p-e3s-1.6t.toml`, `zns-enterprise-wearpool.toml`,
+  `cxl-cmm-h-adaptive.toml`, `skhynix-hbf-512g.toml`) into QEMU `-device`
+  arguments and verifies realization with `--self-test --qemu BINARY`.
+- `hw/femu/tools/femu-plugin-sdk/`: versioned `FemuPolicyOps` v1 C plugin ABI
+  example (`example-policy-plugin.c`) and project scaffolder
+  (`femu-plugin-init.py`) loaded via `policy_plugin=` / `policy_plugin_arg=`.
+  See the [plugin SDK README](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/tools/femu-plugin-sdk/README.md).
+
+## Multi-transport daemons and CXL 3.2 fabric
+
+- `hw/femu/tools/femu-transports/`: standalone `femu-hostd` (`vfio-user` +
+  Linux `ublk` dispatcher) and `femu-nvmf` (NVMe-oF/TCP 1.1 target with FDP
+  and JBOF DPU pacing) linked directly against `libfemu-core.a`. Verify with
+  `make -C hw/femu/tools/femu-transports check`. See the
+  [transports README](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/tools/femu-transports/README.md).
+- `hw/femu/tools/femu-cxl-fabricd/`: multi-VM CXL 3.2 shared-`memfd` Dynamic
+  Capacity Device (DCD) extent and `HDM-DB` back-invalidation coherence daemon.
+  Verify with `make -C hw/femu/tools/femu-cxl-fabricd check`. See the
+  [CXL fabric README](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/tools/femu-cxl-fabricd/README.md).
+
+## Automated digital-twin calibration and live SSD microscope
+
+- `hw/femu/tools/femu-calib/`: zero-dependency `femu-probe.py`
+  (`femu.probe.v1` black-box SSD curve probe) and `femu-calibrate.py`
+  (coordinate-descent optimizer enforcing a `< 5%` held-out p50/p99 error gate
+  and emitting signed SSD-DSL `.toml` presets). See the
+  [calibration README](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/tools/femu-calib/README.md).
+- `hw/femu/tools/femu-ui/`: zero-dependency `femu-ui.py` live HTTP/SSE
+  microscope serving interactive SVG Channel/Die Gantt charts, block/RUH wear
+  heatmaps, `io_stages` causal waterfalls, HBF/CXL 4-tier telemetry, and A/B
+  manifest diffs. See the [UI README](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/tools/femu-ui/README.md).
 
 ## Legacy scripts
 

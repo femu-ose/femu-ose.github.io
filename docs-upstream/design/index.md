@@ -3,12 +3,12 @@ title: "FEMU design"
 description: "This is the design document for FEMU's emulated storage devices. It explains how FEMU is built, one component per chapter, so you can predict what a..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/571ff9b0881370c20966aa6477c54e9767976f69/hw/femu/docs/design/README.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/design/README.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/README.md`](https://github.com/MoatLab/FEMU/blob/571ff9b0881370c20966aa6477c54e9767976f69/hw/femu/docs/design/README.md) at FEMU `571ff9b08` (2026-12-23), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/README.md`](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/design/README.md) at FEMU `ed9c29a08` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -89,6 +89,7 @@ two ways: NVMe through PCIe registers and DMA, and CXL through loads and
 stores to host-managed device memory. Below the interface the two paths share
 the same FTL and NAND timing code, each device with its own instance.
 
+<!-- femu-untested: a component diagram, not a command line -->
 ```text
  GUEST VM
  +-------------------------------------------+  +--------------------------------------+

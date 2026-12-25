@@ -3,12 +3,12 @@ title: "Measuring"
 description: "How to read FEMU's counters, measure latency and throughput from the guest, and get numbers that repeat from run to run. Commands in sh blocks run inside..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/guides/measuring.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/guides/measuring.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/measuring.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/guides/measuring.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/measuring.md`](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/guides/measuring.md) at FEMU `ed9c29a08` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -135,6 +135,7 @@ on the QMP socket of QEMU. It never resets the counts.
 
 Start QEMU with a QMP socket. `io_stages=on` adds the stage times:
 
+<!-- femu-example: femu-stat-qmp -->
 ```
 -device femu,id=femu0,devsz_mb=1024,femu_mode=1,io_stages=on -qmp unix:/tmp/femu-qmp.sock,server=on,wait=off
 ```
@@ -1195,6 +1196,22 @@ sudo fio --name=fdp --filename=/dev/ng0n1 --ioengine=io_uring_cmd --cmd_type=nvm
    restores the built-in times, not the ones on your command line
    ([timing model](../concepts/timing-model.md#changing-timing-at-run-time)).
    Restart QEMU after using them.
+
+## Digital-twin calibration and live browser microscope
+
+- **Black-box SSD calibration (`hw/femu/tools/femu-calib/`):**
+  `femu-probe.py` characterizes a physical NVMe block device (using `O_DIRECT`
+  multi-QD sweeps), a scratch file, or `femu-model` into a `femu.probe.v1`
+  curve JSON covering QD=1 read/write, QD scaling, SLC write knee, 70/30 mixed
+  interference, and IU RMW ratios. `femu-calibrate.py` fits FEMU timing,
+  geometry, write-buffer, and firmware parameters against the probe, enforces
+  a held-out p50/p99 relative error gate, and emits a validated SSD-DSL
+  `.toml` preset plus `femu.calibration.v1` provenance JSON.
+- **Live SSD microscope (`hw/femu/tools/femu-ui/femu-ui.py`):**
+  Zero-dependency local HTTP/SSE web UI connecting to QEMU's QMP socket (or
+  replaying recorded manifests) to render live channel/die Gantt timelines,
+  block wear heatmaps, `io_stages` latency waterfalls, HBF/CXL tier KPIs, and
+  A/B experiment diffs.
 
 ## Related pages
 

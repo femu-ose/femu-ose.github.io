@@ -257,12 +257,27 @@ leak freedom or completion of outstanding guest commands.
 
 | Change | Primary location | Contract to preserve |
 | --- | --- | --- |
-| Add a device property | `femu.c` | Validate it before allocation and initialization |
+| Add a device property | `femu.c`, `femu-props.c` | Validate it before allocation and initialization |
+| Load a custom FTL policy plugin | `policy_plugin=` (`FemuPolicyOps` v1 in `inc/femu-plugin.h`, SDK in `tools/femu-plugin-sdk/`) | Keep ABI version/struct size checks and deterministic callbacks |
 | Add a mapping scheme | `bbssd/ftl-map.c` and `femu_mapping_ops` | Translate, prepare/commit writes, relocate, trim, and teardown |
 | Add a GC policy | `bbssd/ftl-line-gc.c` | Remove selected victims from the correct queue and maintain counts |
-| Add NAND scheduling behavior | `nand/nand-media.c` | Shared operation timing and adapter-selected policies |
+| Add NAND scheduling behavior | `nand/nand-media.c` | Shared operation timing, IMPR/Icc constraints, and adapter-selected policies |
 | Change a mode's command handling | Mode directory and extension operations | Validate namespace, bounds, transfer sizes, and completion status |
 | Add an experiment counter | `nvme-admin.c` and `FemuStatsLog` | Preserve the public log layout and units |
+| Run outside QEMU | `libfemu-core.a`, `tools/femu-model/`, `tools/femu-transports/` (`femu-hostd`, `femu-nvmf`), `tools/femu-cxl-fabricd/` | Share the same core FTL and NAND timing engine across transports |
+
+### Model-vs-transport split, sharding, and tiered backends
+
+FEMU compiles its core NAND timing, BBSSD/ZNS/KV FTL, causal tracker, and
+`FemuPolicyOps` plugin loader into a QEMU-free `libfemu-core.a` library shared
+between QEMU FEMU, the headless `femu-model` trace/aging simulator, and
+standalone bare-metal/disaggregated transport daemons (`femu-hostd` for
+`vfio-user` and Linux `ublk`, and `femu-nvmf` for NVMe-oF/TCP 1.1 with FDP and
+JBOF DPU pacing). Inside QEMU, single-namespace BBSSD controllers can shard FTL
+workers lock-free (`ftl_shards=N`), back multi-terabyte sparse capacities or
+zero-payload runs (`backend_mode=sparse-file|metaonly`), load declarative
+SSD-DSL profiles (`hw/femu/profiles/*.toml` via `femu-profile.py`), and opt in
+to NVMe 2.4 TP4159/TP4188 hardware live migration (`nvme_live_mig=on`, CDQ/UDMQ).
 
 The [timing guide](/docs/timing-model) explains why the same media API can produce
 different behavior in different modes.

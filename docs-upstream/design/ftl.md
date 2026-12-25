@@ -3,12 +3,12 @@ title: "The BlackBox FTL"
 description: "This chapter describes the flash translation layer (FTL) behind BlackBox mode (femu_mode=1): how it maps logical pages to NAND pages, how it organises NAND..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/design/ftl.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/design/ftl.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/design/ftl.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/design/ftl.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/design/ftl.md`](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/design/ftl.md) at FEMU `ed9c29a08` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
@@ -1879,19 +1879,21 @@ end as after the same writes from the host.
 
 ```text
   realize: persist_file --> plan (no host time) --> PEL --> FTL thread
-  plan:    phase 1: logical pages 0 .. F-1, once, in order
-           phase 2: W more writes over the filled pages, seq or rand
+  plan:    phase 1: F logical pages, once (seq 0..F-1, or permuted over 0..N-1)
+           phase 2: W more writes over the filled pages (seq, rand, or hotcold)
            every 1024 writes and at the end: booked NAND time to idle
-           end: Flush (write buffer), traffic counters to 0
+           end: Flush (write buffer), traffic counters to 0, state-digest saved
   F = pages * precon_fill_pct / 100,  W = F * precon_overwrite_pct / 100
 ```
 
 | Property | Effect |
 | --- | --- |
 | `precon_fill_pct` | percent of the logical pages that phase 1 writes; 0 (default) is off |
+| `precon_fill_pattern` | `seq` (default, logical pages `0 .. F-1`) or `permuted` (duplicate-free cycle-walking Feistel bijection over `[0, pages)`, scattering partial fills without duplicate draws or $O(N)$ memory) |
 | `precon_overwrite_pct` | phase 2 writes in percent of the filled pages, 0 to 1000 |
-| `precon_pattern` | `rand` (default, uniform over the filled pages) or `seq` |
-| `precon_seed` | seed of the `rand` order (splitmix64) |
+| `precon_pattern` | `rand` (default, uniform over the filled pages), `seq`, or `hotcold` |
+| `precon_hot_pct`, `precon_hot_write_pct` | with `precon_pattern=hotcold`: percent of filled pages in the hot subset (1 to 99) and percent of phase-2 overwrites targeting that hot subset (1 to 99) |
+| `precon_seed` | seed of the `permuted` fill bijection and `rand` / `hotcold` phase-2 draws (splitmix64) |
 
 Rules:
 
@@ -1919,6 +1921,7 @@ Rules:
 - Realize holds the QEMU main lock during the plan, and the time grows
   with F + W. A log line reports each tenth of the plan.
 
+<!-- femu-example: ftl-precon -->
 ```
 -device femu,femu_mode=1,nchs=2,luns_per_ch=4,blks_per_pl=64,op_pcent=25,precon_fill_pct=90,precon_overwrite_pct=200,precon_seed=1
 ```
@@ -2053,6 +2056,7 @@ With the default `devsz_mb` of 1024 the same geometry exposes 1 GiB, about
 shrink the geometry instead; this one has 512 MiB of NAND and exposes about
 410 MiB:
 
+<!-- femu-example: ftl-op-small -->
 ```
 -device femu,femu_mode=1,nchs=2,luns_per_ch=4,blks_per_pl=64,op_pcent=25
 ```
@@ -2232,18 +2236,22 @@ layer.
 
 Examples, each checked by `check-doc-examples.py`:
 
+<!-- femu-example: ftl-dftl -->
 ```
 -device femu,devsz_mb=1024,femu_mode=1,mapping=dftl,mapping_cache_mb=8
 ```
 
+<!-- femu-example: ftl-hot-cold-cb -->
 ```
 -device femu,devsz_mb=1024,femu_mode=1,hot_cold_sep=on,gc_policy=cost-benefit
 ```
 
+<!-- femu-example: ftl-buffer-vwc -->
 ```
 -device femu,devsz_mb=1024,femu_mode=1,buffer_size=4096,buffer_thres_pcent=75,vwc=1
 ```
 
+<!-- femu-example: ftl-hybrid -->
 ```
 -device femu,devsz_mb=1024,femu_mode=1,mapping=hybrid
 ```
@@ -2306,7 +2314,7 @@ units, and the state a hook may change.
 
 ### Adding a GC victim policy
 
-1. Write `static struct line *select_victim_line_&lt;name&gt;(struct ssd *ssd,
+1. Write `static struct line *select_victim_line_<name>(struct ssd *ssd,
    bool force)` in `hw/femu/bbssd/ftl-line-gc.c`. Candidates are the lines in
    `ssd->lm.victim_line_pq`; slots `1` to `size - 1` of `pq->d[]` hold them.
 2. Apply the background filter with `gc_line_worth()`: when `!force` and the

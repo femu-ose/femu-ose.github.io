@@ -34,7 +34,8 @@ trace.
 | [Computational storage](/docs/modes/csd) | 4 | Block FTL plus compute commands | Device memory, program execution, compute-unit timing |
 | [No SSD](/docs/modes/nossd) | 2 | No flash placement | NVMe software path and optional controller costs |
 | [OpenChannel](/docs/modes/ocssd) | 0 | Compatible host placement stack | Historical physical I/O and chunk management |
-| [CXL SSD](/manual/modes/cxl-ssd) (manual) | `-device femu-cxl-ssd` | Device cache and FTL behind CXL memory | Load and store access with SSD timing on cache misses |
+| [CXL SSD / HBF](/manual/modes/cxl-ssd) (manual) | `-device femu-cxl-ssd` | Device cache and FTL behind CXL memory (optional `hbf=on`, `hdm-db=on`, `der=uffd`, `femu-cxl-fabricd`) | Load/store CXL memory, High Bandwidth Flash (HBF) AI tiers, and multi-VM DCD coherence |
+| [Standalone transports](/manual/reference/scripts#multi-transport-daemons-and-cxl-32-fabric) (manual) | `femu-hostd` / `femu-nvmf` / `femu-model` | Shared `libfemu-core.a` FTL | Bare-metal `vfio-user` / `ublk`, NVMe-oF/TCP 1.1 with FDP & DPU pacing, headless aging |
 
 <DesignFigure src="/img/site/host-device-split.svg"
   alt="Host and device responsibilities in BlackBox, FDP, ZNS and Open-Channel modes, from device-managed to host-managed placement"
