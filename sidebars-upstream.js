@@ -38,6 +38,10 @@ const sidebars = {
         },
         {
           "type": "doc",
+          "id": "getting-started/automated-vm"
+        },
+        {
+          "type": "doc",
           "id": "getting-started/container"
         }
       ]

@@ -3,15 +3,16 @@ title: "Releases"
 description: "A FEMU release is a signed, annotated git tag on master, plus a GitHub release whose notes come from the changelog. Tags are named femu-v<QEMU base> with a..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/development/release.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/development/release.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/development/release.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/development/release.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/development/release.md`](https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/development/release.md) at FEMU `6db7c36f4` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
+# Releases
 
 A FEMU release is a signed, annotated git tag on `master`, plus a GitHub
 release whose notes come from [the changelog](../changelog.md). Tags are
@@ -49,7 +50,8 @@ Do the steps in this order. Stop at the first step that fails.
 11. Wait for the Release check workflow; download its `release-notes` artifact.
 12. Read `notes.md` and `compat.txt` in the artifact.
 13. Create the release: `gh release create <tag> --verify-tag --notes-file notes.md`.
-14. Attach the manual: `gh release upload <tag> hw/femu/docs/femu-manual.pdf`.
+14. Build the PDF manual from the companion `MoatLab/femu-manual` repository
+    and attach it: `gh release upload <tag> /path/to/femu-manual/femu-manual.pdf`.
 15. Check that the README release badge shows the new release.
 
 ## What the release check does

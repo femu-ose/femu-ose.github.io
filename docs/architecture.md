@@ -271,13 +271,19 @@ leak freedom or completion of outstanding guest commands.
 FEMU compiles its core NAND timing, BBSSD/ZNS/KV FTL, causal tracker, and
 `FemuPolicyOps` plugin loader into a QEMU-free `libfemu-core.a` library shared
 between QEMU FEMU, the headless `femu-model` trace/aging simulator, and
-standalone bare-metal/disaggregated transport daemons (`femu-hostd` for
-`vfio-user` and Linux `ublk`, and `femu-nvmf` for NVMe-oF/TCP 1.1 with FDP and
-JBOF DPU pacing). Inside QEMU, single-namespace BBSSD controllers can shard FTL
-workers lock-free (`ftl_shards=N`), back multi-terabyte sparse capacities or
-zero-payload runs (`backend_mode=sparse-file|metaonly`), load declarative
-SSD-DSL profiles (`hw/femu/profiles/*.toml` via `femu-profile.py`), and opt in
-to NVMe 2.4 TP4159/TP4188 hardware live migration (`nvme_live_mig=on`, CDQ/UDMQ).
+standalone bare-metal/disaggregated transport daemons: `femu-hostd`
+(`SOCK_STREAM` `vfio-user` and pure-C11 Linux 6.0+ `io_uring` `ublk`),
+`femu-nvmf` (multi-connection Linux `nvme-tcp` compatible NVMe-oF/TCP 1.1 with
+FDP and JBOF DPU pacing), and `femu-cxl-fabricd` (2-VM shared-pool coherence
+with wire `BI_SNOOP`/`BI_ACK` and `SCM_RIGHTS` shared `memfd`). Inside QEMU,
+single-namespace BBSSD controllers shard FTL workers lock-free (`ftl_shards=N`,
+including multi-shard `FemuStateStream v2` TLV+CRC-32C live migration), back
+multi-terabyte sparse capacities or zero-payload runs
+(`backend_mode=sparse-file|metaonly`), load declarative TOML SSD-DSL profiles
+(`hw/femu/profiles/*.toml` via `pyfemu` and `femu-profile.py`), opt in to
+ratified NVMe 2.1/2.2 TP4159 hardware live migration (`nvme_live_mig=on`,
+`0x3d/3e/41/42/45`, CDQ), and route targeted contributor/agent checks via
+`hw/femu/scripts/femu-dev.py` + `hw/femu/subsystems.json`.
 
 The [timing guide](/docs/timing-model) explains why the same media API can produce
 different behavior in different modes.

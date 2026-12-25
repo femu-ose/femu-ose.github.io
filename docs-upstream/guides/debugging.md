@@ -3,15 +3,16 @@ title: "Debugging"
 description: "Where FEMU reports problems, how to get more output, and how to run it under a debugger. For answers to common problems, see troubleshooting."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/guides/debugging.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/guides/debugging.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/debugging.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/guides/debugging.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/debugging.md`](https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/guides/debugging.md) at FEMU `6db7c36f4` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
+# Debugging
 
 Where FEMU reports problems, how to get more output, and how to run it under
 a debugger. For answers to common problems, see
@@ -26,7 +27,7 @@ FEMU prints its messages on QEMU's console:
 | `[FEMU] Log:` | stdout | information, such as a vendor command taking effect |
 | `[FEMU] Err:` | stderr | an error FEMU recovered from, such as a CSD program that failed to load |
 | `[FEMU] FTL-Log:`, `[FEMU] FTL-Err:` | stdout, stderr | the BlackBox FTL |
-| `[Misao] ZFTL-Log:`, `[Misao] ZFTL-Err:` | stdout, stderr | the ZNS FTL |
+| `[FEMU] ZFTL-Log:`, `[FEMU] ZFTL-Err:` | stdout, stderr | the ZNS FTL |
 | `[FEMU] FDP-Log:`, `[FEMU] FDP-Trace:` | stderr | FDP setup; placement and reclaim traces with `FEMU_FDP_DEBUG` |
 | `qemu-system-x86_64: -device femu,...: MESSAGE` | stderr | the device refused its options and QEMU did not start |
 
@@ -51,16 +52,17 @@ help with the QEMU code around it. `-d guest_errors,unimp -D qemu.log` logs
 bad register accesses that QEMU's MSI-X and CXL code detect. Add them
 to the QEMU command line in the launcher:
 
+<!-- femu-untested: QEMU logging options added to a launcher; they create no device -->
 ```bash
 -d guest_errors,unimp -D qemu.log
 ```
 
 ## Run FEMU under gdb
 
-Do not use `gdb-run.sh`; it starts QEMU's stock `nvme` device, not FEMU.
-Instead, run a launcher's own command line under gdb. From `build-femu/`,
+Run a launcher's own command line under gdb. From `build-femu/`,
 make a copy of the launcher that starts QEMU through gdb, and run it:
 
+<!-- femu-untested: starts QEMU under gdb, which needs an interactive terminal -->
 ```bash
 sed -e 's|\./qemu-system-x86_64|gdb -ex "handle SIGUSR1 nostop noprint pass" --args ./qemu-system-x86_64|' \
     -e 's/ 2>&1 | tee .*$//' run-blackbox.sh > gdb-blackbox.sh
@@ -111,7 +113,7 @@ The debug messages (`Dbg:`) have no run-time switch. These macros, passed with
 | --- | --- |
 | `FEMU_DEBUG_NVME` | controller debug messages (`[FEMU] Dbg:`), and the per-command log that vendor command 0xEF with CDW10 6 and 7 turns on and off |
 | `FEMU_DEBUG_FTL` | BlackBox FTL debug messages (`[FEMU] FTL-Dbg:`), and the FTL invariant checks of BlackBox and ZNS |
-| `FEMU_DEBUG_ZFTL` | ZNS FTL debug messages (`[Misao] ZFTL-Dbg:`) |
+| `FEMU_DEBUG_ZFTL` | ZNS FTL debug messages (`[FEMU] ZFTL-Dbg:`) |
 | `FEMU_FTL_ASSERT` | the FTL invariant checks only, without the messages |
 
 For example:
@@ -151,6 +153,7 @@ your environment.
 `run-blackbox.sh` passes `FEMU_EXP_LOG`, `FEMU_SECRET` and `FEMU_DUMP_LPN`
 through, so this works:
 
+<!-- femu-example: debugging-exp-log -->
 ```bash
 FEMU_EXP_LOG=1 FEMU_SECRET=MARKER ./run-blackbox.sh
 ```
@@ -179,6 +182,7 @@ needs no guest image and no KVM.
 Give the options as on the QEMU command line, or the value of one
 `-device` option. From `build-femu/`:
 
+<!-- femu-example: config-check-bbssd -->
 ```sh
 ../femu-scripts/femu-config-check.py -device femu,femu_mode=1,devsz_mb=4096
 ```
@@ -198,10 +202,12 @@ A configuration that FEMU refuses gives FEMU's message and exit status 1. The
 example uses a small geometry, because FEMU allocates the memory backend
 before it checks the size:
 
+<!-- femu-example: config-check-refused; exit: 1 -->
 ```sh
 ../femu-scripts/femu-config-check.py -device femu,femu_mode=1,devsz_mb=80,nchs=2,luns_per_ch=2,blks_per_pl=64,pgs_per_blk=64
 ```
 
+<!-- femu-untested: output of the refused example above -->
 ```
 femu-config-check: REFUSED
   qemu-system-x86_64: -device femu,femu_mode=1,devsz_mb=80,nchs=2,luns_per_ch=2,blks_per_pl=64,pgs_per_blk=64: FEMU bbssd: namespace 1 exposes 80 MiB of the 64 MiB this geometry has, leaving garbage collection no room; expose at most 60 MiB per namespace (lower devsz_mb, or set op_pcent)
@@ -209,10 +215,12 @@ femu-config-check: REFUSED
 
 FDP needs its `femu-subsys`, and ZNS takes the bare `-device` value:
 
+<!-- femu-example: config-check-fdp -->
 ```sh
 ../femu-scripts/femu-config-check.py -device femu-subsys,id=fdp0,fdp=on,fdp.nruh=4 -device femu,femu_mode=1,devsz_mb=4096,subsys=fdp0
 ```
 
+<!-- femu-example: config-check-zns -->
 ```sh
 ../femu-scripts/femu-config-check.py femu,femu_mode=3,devsz_mb=4096
 ```
@@ -366,7 +374,7 @@ Open an issue with:
 - for a crash, the `thread apply all bt` output from gdb, or the sanitizer
   report.
 
-Report a security problem privately, as [SECURITY.md](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/SECURITY.md)
+Report a security problem privately, as [SECURITY.md](https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/SECURITY.md)
 says.
 
 ## Related pages

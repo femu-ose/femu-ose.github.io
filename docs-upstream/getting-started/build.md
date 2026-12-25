@@ -3,15 +3,16 @@ title: "Build FEMU"
 description: "How to get the source, install dependencies and build the FEMU binary. Check requirements.md first."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/getting-started/build.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/getting-started/build.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/getting-started/build.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/getting-started/build.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/getting-started/build.md`](https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/getting-started/build.md) at FEMU `6db7c36f4` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
+# Build FEMU
 
 How to get the source, install dependencies and build the FEMU binary. Check
 [requirements.md](requirements.md) first.
@@ -94,6 +95,7 @@ current directory, so run them from `build-femu/`. The build also produces
 
 Check that the FEMU devices are registered:
 
+<!-- femu-untested: lists the device types and creates no device -->
 ```bash
 ./qemu-system-x86_64 -device help | grep femu
 ```
@@ -129,6 +131,7 @@ options `femu-compile.sh` accepts.
 `femu-cxl-ssd` is built by default for `x86_64-softmmu`. It needs no option.
 Check it with:
 
+<!-- femu-untested: lists the device types and creates no device -->
 ```bash
 ./qemu-system-x86_64 -device help | grep femu-cxl-ssd
 ```
@@ -157,8 +160,8 @@ what changed:
 make -j"$(nproc)"
 ```
 
-`./femu-compile.sh` always starts with `make clean` and reruns `configure`, so
-use it only for a full rebuild.
+`./femu-compile.sh` performs an incremental build when `build.ninja` already
+exists; pass `./femu-compile.sh --clean` for a full clean rebuild.
 
 After you pull new scripts, run `./femu-copy-scripts.sh` again. It overwrites
 the copies in `build-femu/`, including any run script you edited there.

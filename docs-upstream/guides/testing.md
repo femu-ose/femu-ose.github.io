@@ -3,27 +3,25 @@ title: "Testing"
 description: "FEMU has five kinds of tests. The first four run without a guest and run in CI; the last runs inside a booted guest."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/guides/testing.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/guides/testing.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/guides/testing.md`](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/hw/femu/docs/guides/testing.md) at FEMU `ed9c29a08` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/guides/testing.md`](https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/guides/testing.md) at FEMU `6db7c36f4` (2026-12-25), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
-
-![FEMU’s test layers, fastest at the bottom: unit tests without QEMU, doc and config checks, qtests that run QEMU without a guest, and guest tests run by hand.](/img/manual/dev-testing.svg)
-
-*Figure: FEMU's test layers, fastest at the bottom: unit tests without QEMU, doc and config checks, qtests that run QEMU without a guest, and guest tests run by hand.*
+# Testing
 
 FEMU has five kinds of tests. The first four run without a guest and run in
 CI; the last runs inside a booted guest.
 
 | Tests | Where | What they cover | Run with |
 | --- | --- | --- | --- |
-| Unit tests | `hw/femu/tests/unit/` | the NAND timing math, the poller completion timing wheel and FTL priority queue, the hybrid mapping, the CXL cache, page table entries and caching API ring | `make -C hw/femu/tests check`, and `meson test --suite femu-unit` in a build; each runs a different subset |
-| Device tests (qtest) | `hw/femu/tests/qtest/femu-test*.c` | about 1,200 cases that drive the controller through its registers with no guest: every mode, admin and I/O commands, error paths, fuzzers, the CXL SSD | `qos-test` |
+| Unit tests | `hw/femu/tests/unit/` | 29 standalone C/GLib suites covering NAND/ONFI timing, pqueue, timing wheel, FTL/ZNS math, `FemuStateStream v2`, CXL cache/SPTE/CCA, Opal/HPKE/KMIP, KV, causal DAG, DRAM bank, `libfemu-core`, and plugin ABI | `make -C hw/femu/tests check`, and `meson test --suite femu-unit` in a build |
+| Device tests (qtest) | `hw/femu/tests/qtest/femu-test-*.c` | ~1,700+ cases across modular domain files driving the controller through its registers with no guest: every mode, admin and I/O commands, fuzzers, CXL SSD, TP4159, plugins | `qos-test` (or `hw/femu/scripts/femu-dev.py --changed`) |
+| Standalone tools & profiles | `hw/femu/tools/`, `hw/femu/pyfemu/`, `hw/femu/profiles/` | `femu-model`, `femu-nvmf`, `femu-hostd`, `femu-cxl-fabricd`, `femu-plugin-sdk`, `femu-ai-bench`, `femu-calib`, `femu-ui`, `pyfemu`, and TOML profiles | `tools-and-model` CI job / `femu-dev.py` |
 | Documentation checks | `hw/femu/scripts/` | the property reference, mode tables, links and every example in the docs | `make -C hw/femu/tests check-docs` |
 | Host tool checks | `hw/femu/scripts/femu-stat.py`, `femu-config-check.py` | the host tools against QEMU under qtest, with planted faults | `make -C hw/femu/tests check-tools` |
 | Configuration files | `hw/femu/scripts/ssd-config-test.sh` | every file in `scripts/configs/` starts QEMU | `ssd-config-test.sh BINARY` |
@@ -63,9 +61,14 @@ cd build
 ./pyvenv/bin/meson test --suite femu-unit --print-errorlogs
 ```
 
-A new test goes in `tests/meson.build`, in `tests/Makefile`, or in both.
-`hw/femu/scripts/check-unit-tests.py` fails CI for a test source that is in
-neither list.
+Every unit test `hw/femu/tests/unit/test-<name>.c` must be registered as
+`test-femu-<name>` in **both** `hw/femu/tests/meson.build` and
+`hw/femu/tests/Makefile`. `hw/femu/scripts/check-unit-tests.py` fails CI on
+any mismatch between the two lists.
+
+For fast incremental verification of touched files, run
+`python3 hw/femu/scripts/femu-dev.py --changed --fast` (add `--build-dir build`
+to run targeted qtests as well).
 
 ## Device tests (qtest)
 
@@ -781,4 +784,4 @@ starts it, enables each controller, and writes and reads one block. See
 
 - [Debugging](debugging.md)
 - [Scripts reference](../reference/scripts.md)
-- [CONTRIBUTING.md](https://github.com/MoatLab/FEMU/blob/ed9c29a086e13ab726b0e001ed1e1033236ca781/CONTRIBUTING.md)
+- [CONTRIBUTING.md](https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/CONTRIBUTING.md)

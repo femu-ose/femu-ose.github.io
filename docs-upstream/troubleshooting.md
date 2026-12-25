@@ -3,15 +3,16 @@ title: "Troubleshooting and FAQ"
 description: "Answers to the questions that come up most often in FEMU's issue tracker. Each one gives a short answer, the fix or workaround, and the issues where it came..."
 mdx:
   format: md
-custom_edit_url: https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/troubleshooting.md
+custom_edit_url: https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/troubleshooting.md
 ---
 
 :::info[Mirrored from the FEMU repository]
 
-This page is [`hw/femu/docs/troubleshooting.md`](https://github.com/MoatLab/FEMU/blob/a814858543362533abc0c337cb242c5a7bb53a2f/hw/femu/docs/troubleshooting.md) at FEMU `a81485854` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
+This page is [`hw/femu/docs/troubleshooting.md`](https://github.com/MoatLab/FEMU/blob/6db7c36f4c7dc07e6ab666bcfddc5f94aeb88bd8/hw/femu/docs/troubleshooting.md) at FEMU `6db7c36f4` (2026-12-22), licensed GPL-2.0-or-later. Send corrections to the FEMU repository.
 
 :::
 
+# Troubleshooting and FAQ
 
 Answers to the questions that come up most often in FEMU's issue tracker.
 Each one gives a short answer, the fix or workaround, and the issues where
@@ -161,6 +162,7 @@ a code change, and the old `vssd1.conf` file is gone.
 
 This example sets a 4 GiB BlackBox device with 50 us reads:
 
+<!-- femu-example: faq-latency -->
 ```
 -device femu,devsz_mb=4096,femu_mode=1,pg_rd_lat=50000,pg_wr_lat=500000,blk_er_lat=3000000
 ```
@@ -182,6 +184,7 @@ Linux needs a power-of-two zone size.
 - `zns_max_open` and `zns_max_active` set the open and active zone limits
   (0 means no limit).
 
+<!-- femu-example: faq-zns -->
 ```
 -device femu,devsz_mb=4096,femu_mode=3,lba_index=3,zns_num_ch=8,zns_num_lun=4,zns_num_plane=2,zns_num_blk=128,zns_max_active=16,zns_max_open=8
 ```
@@ -203,6 +206,7 @@ accepted:
 `nand_cell_type`. FEMU has no mode that mixes cell types, such as an SLC
 cache in front of TLC.
 
+<!-- femu-example: faq-qlc -->
 ```
 -device femu,devsz_mb=1024,femu_mode=1,nand_cell_type=4
 ```
@@ -280,6 +284,7 @@ and `devsz_mb`. For several namespaces on one controller, set `namespaces`.
 `namespace_sizes` and `namespace_modes` give each namespace its own size
 and mode; double the commas inside them on the QEMU command line:
 
+<!-- femu-example: faq-multi -->
 ```
 -device femu,id=nvme0,devsz_mb=4096,femu_mode=1,namespaces=2,namespace_sizes=3G,,1G -device femu,id=nvme1,devsz_mb=1024,femu_mode=3
 ```
@@ -303,6 +308,7 @@ FDP is configured on an NVMe subsystem, not on the controller. Create a
 `femu-subsys` with `fdp=on` first, then a BlackBox controller that joins
 it. `run-blackbox-fdp.sh` does both.
 
+<!-- femu-example: faq-fdp -->
 ```
 -device femu-subsys,id=subsys0,nqn=subsys0,fdp=on,fdp.nruh=4 -device femu,devsz_mb=4096,femu_mode=1,subsys=subsys0
 ```
@@ -328,7 +334,7 @@ Related issues: #4, #48, #139.
 ## How do I get debug output?
 
 FEMU prints lines that start with `[FEMU]` (`Log:`, `Err:`, `FTL-Log:`,
-`FTL-Err:`) and, for the ZNS FTL, `[Misao] ZFTL-` on QEMU's console.
+`FTL-Err:`, `ZFTL-Log:`, `ZFTL-Err:`) on QEMU's console.
 `run-blackbox.sh`, `run-zns.sh` and `run-csd.sh` save the console in
 `build-femu/log`; `run-blackbox-fdp.sh` writes `/tmp/femu-fdp.log`. There is no `FEMU_DEBUG` environment variable, and FEMU
 defines no QEMU trace events.
@@ -399,6 +405,7 @@ Related issues: #52.
 
 On a page-mapped BBSSD, enable incremental saves for the active file.
 
+<!-- femu-untested: creates a persistent image in the working directory, covered by the persist-incremental qtest -->
 ```
 -device femu,id=ssd0,femu_mode=1,devsz_mb=1024,persist_file=drive.img,persist_ftl=on,persist_incremental=on
 ```
